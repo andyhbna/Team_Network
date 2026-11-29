@@ -1,6 +1,7 @@
 package com.nettwork.policethief.presentation.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nettwork.policethief.domain.model.LocationFailureReason
@@ -45,7 +47,7 @@ import com.nettwork.policethief.shared.geo.GeoPoint
 import com.nettwork.policethief.shared.model.LocationSource
 import org.koin.compose.viewmodel.koinViewModel
 
-/** S-04 홈. 상단: 닉네임·설정 / 중간: 서버·위치·지도 / 하단 엄지 영역: [매칭 찾기] 72dp. */
+/** S-04 홈. 상단: 닉네임·설정 / 중간: 위치·지도(개발자 UI에서는 서버 상태도 표시) / 하단: [매칭 시작]. */
 @Composable
 fun HomeScreen(
     onStartMatchmaking: () -> Unit,
@@ -66,26 +68,34 @@ fun HomeScreen(
             )
             TextButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("설정") }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (state.showDeveloperUi || state.isMockLocation || state.isMockGame) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.showDeveloperUi) MockBadge("개발 빌드")
-                    if (state.isMockLocation) MockBadge("테스트 좌표 사용 중")
-                    if (state.isMockGame) MockBadge("게임 화면 = MOCK")
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val compactMapHeight = 220.dp
+            // 위치 설명과 새로고침 버튼의 높이를 남긴다. 작은 화면이나 큰 글자는 스크롤로 대응한다.
+            val mapHeight = if (state.showDeveloperUi) compactMapHeight else (maxHeight - 176.dp).coerceAtLeast(compactMapHeight)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (state.showDeveloperUi || state.isMockLocation || state.isMockGame) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (state.showDeveloperUi) MockBadge("개발 빌드")
+                        if (state.isMockLocation) MockBadge("테스트 좌표 사용 중")
+                        if (state.isMockGame) MockBadge("게임 화면 = MOCK")
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
-                Spacer(Modifier.height(8.dp))
+                if (state.showDeveloperUi) {
+                    ServerCard(state, onRetry = viewModel::refreshServer, onReconnect = viewModel::reconnectRealtime)
+                    Spacer(Modifier.height(8.dp))
+                }
+                LocationCard(
+                    state = state,
+                    mapHeight = mapHeight,
+                    onRefresh = viewModel::refreshLocation,
+                    onSend = if (state.showDeveloperUi) viewModel::sendLocation else null,
+                    onOpenPermissions = onOpenPermissions,
+                )
             }
-            ServerCard(state, onRetry = viewModel::refreshServer, onReconnect = viewModel::reconnectRealtime)
-            Spacer(Modifier.height(8.dp))
-            LocationCard(
-                state = state,
-                onRefresh = viewModel::refreshLocation,
-                onSend = viewModel::sendLocation,
-                onOpenPermissions = onOpenPermissions,
-            )
         }
         PrimaryActionButton(
-            text = "매칭 찾기",
+            text = "매칭 시작",
             onClick = onStartMatchmaking,
             height = LocalDimens.current.homePrimaryButton,
             modifier = Modifier.testTag("startMatchmaking"),
@@ -126,17 +136,25 @@ fun realtimeLabel(state: RealtimeConnectionState) = when (state) {
 }
 
 @Composable
-private fun LocationCard(state: HomeUiState, onRefresh: () -> Unit, onSend: () -> Unit, onOpenPermissions: () -> Unit) {
+private fun LocationCard(
+    state: HomeUiState,
+    mapHeight: Dp,
+    onRefresh: () -> Unit,
+    onSend: (() -> Unit)?,
+    onOpenPermissions: () -> Unit,
+) {
     SectionCard {
         Text("현재 위치", style = MaterialTheme.typography.titleMedium)
         when (val location = state.location) {
             LocationUiState.Idle, LocationUiState.Loading -> LoadingState("현재 위치 확인 중")
             is LocationUiState.Available -> {
                 LocationDetails(location.location)
-                MiniMap(location.location)
+                HomeMap(location.location, mapHeight)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryActionButton("위치 새로고침", onRefresh)
-                    SecondaryActionButton(if (state.isSending) "전송 중…" else "서버로 전송", onSend, enabled = !state.isSending)
+                    if (onSend != null) {
+                        SecondaryActionButton(if (state.isSending) "전송 중…" else "서버로 전송", onSend, enabled = !state.isSending)
+                    }
                 }
             }
             is LocationUiState.Failed -> {
@@ -155,9 +173,11 @@ private fun LocationCard(state: HomeUiState, onRefresh: () -> Unit, onSend: () -
                 )
             }
         }
-        state.sendMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        state.lastSentAtEpochMillis?.let {
-            Text("마지막 서버 전송 위치 측정 시각: ${formatClockTime(it)}", style = MaterialTheme.typography.bodySmall)
+        if (onSend != null) {
+            state.sendMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            state.lastSentAtEpochMillis?.let {
+                Text("마지막 서버 전송 위치 측정 시각: ${formatClockTime(it)}", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
@@ -178,10 +198,10 @@ private fun LocationDetails(location: PlayerLocation) {
 }
 
 @Composable
-private fun MiniMap(location: PlayerLocation) {
+private fun HomeMap(location: PlayerLocation, height: Dp) {
     val me = GeoPoint(location.latitude, location.longitude)
     GameMap(
         state = GameMapState(center = me, markers = listOf(MapMarker("me", me, "나", MarkerKind.ME))),
-        modifier = Modifier.fillMaxWidth().height(220.dp).testTag("homeMap"),
+        modifier = Modifier.fillMaxWidth().height(height).testTag("homeMap"),
     )
 }

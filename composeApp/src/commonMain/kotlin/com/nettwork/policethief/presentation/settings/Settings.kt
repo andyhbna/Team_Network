@@ -197,10 +197,10 @@ class SettingsViewModel(
 
     // ---- 개발자 도구(개발 서버 PNT_DEV_TOOLS=true 에서만 동작) ----
 
-    /** 내 현재 위치 주변에 봇 3명을 만들어 매칭 대기열에 넣는다. 이후 [매칭 찾기]를 누르면 4명이 모인다. */
+    /** 내 현재 위치 주변에 봇 3명을 만들어 매칭 대기열에 넣는다. 이후 [매칭 시작]을 누르면 4명이 모인다. */
     fun createBots() = devAction("봇 생성") {
         val near = (locations.fetchCurrentLocation() as? AppResult.Success)?.value ?: locations.lastLocation.value
-        devTools.createBots(3, near).map { "봇 ${it}명을 만들었습니다. 홈에서 [매칭 찾기]를 누르세요." }
+        devTools.createBots(3, near).map { "봇 ${it}명을 만들었습니다. 홈에서 [매칭 시작]을 누르세요." }
     }
 
     /** 서버 시계를 앞으로 돌린다(준비 30초·구역 축소·30분 종료 확인용). */
@@ -385,7 +385,7 @@ private fun DeveloperSection(dev: DevSettings, devMessage: String?, viewModel: S
         Text("테스트 좌표는 source=MOCK 으로 전송되어 서버에서 실제 위치와 구분됩니다(서버 PNT_ALLOW_MOCK_LOCATIONS=true 필요).", style = MaterialTheme.typography.bodySmall)
 
         Text("서버 개발자 도구 (서버 PNT_DEV_TOOLS=true 일 때만 동작)", style = MaterialTheme.typography.bodyMedium)
-        Text("휴대폰 1대로 4인 경기를 시험할 때: [봇 3명 만들기] → 홈에서 [매칭 찾기] → 시간 이동으로 준비·종료 확인.", style = MaterialTheme.typography.bodySmall)
+        Text("휴대폰 1대로 4인 경기를 시험할 때: [봇 3명 만들기] → 홈에서 [매칭 시작] → 시간 이동으로 준비·종료 확인.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryActionButton("봇 3명 만들기", viewModel::createBots)
             SecondaryActionButton("봇 체포 스캔", viewModel::botScan)
