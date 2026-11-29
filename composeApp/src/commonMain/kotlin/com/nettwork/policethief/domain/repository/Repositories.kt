@@ -59,6 +59,9 @@ interface RealtimeRepository {
     val events: Flow<RealtimeEvent>
     fun connect()
     fun disconnect()
+
+    /** true 면 재연결 횟수 제한(MAX_RECONNECT_ATTEMPTS) 없이 계속 재시도한다. 진행 중인 경기에서만 켠다. */
+    fun setPersistentRetry(enabled: Boolean) = Unit
     suspend fun requestTestEvent(message: String): AppResult<Unit>
 }
 
@@ -103,6 +106,8 @@ data class GameSessionState(
     val sendError: String? = null,
     val myLocation: PlayerLocation? = null,
     val myLocationError: String? = null,
+    /** 실시간 연결이 끊기거나 동기화가 실패한 것을 단말이 처음 감지한 시각. 정상으로 돌아오면 null. */
+    val connectionLostSinceEpochMillis: Long? = null,
 )
 
 /** 화면 알림(배너·진동·시스템 알림)으로 보여 줄 중요 이벤트. 같은 eventId 는 한 번만 나온다. */

@@ -59,6 +59,13 @@ class WebSocketRealtimeRepository(
     /** 서버가 session_replaced 를 보냈는지. true 면 재연결하지 않는다(사용자가 직접 다시 연결). */
     private var sessionReplaced = false
 
+    /** 진행 중인 경기에서는 유예 시간(3분) 안에 돌아올 수 있도록 횟수 제한 없이 재연결한다. */
+    private var persistentRetry = false
+
+    override fun setPersistentRetry(enabled: Boolean) {
+        persistentRetry = enabled
+    }
+
     override fun connect() {
         if (connectionJob?.isActive == true) return
         sessionReplaced = false
@@ -127,7 +134,7 @@ class WebSocketRealtimeRepository(
             }
 
             attempt++
-            if (attempt > MAX_RECONNECT_ATTEMPTS) {
+            if (attempt > MAX_RECONNECT_ATTEMPTS && !persistentRetry) {
                 state.value = RealtimeConnectionState.Failed(AppError.Network(failureReason))
                 return
             }

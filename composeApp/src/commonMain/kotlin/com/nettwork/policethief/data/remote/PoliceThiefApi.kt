@@ -33,6 +33,7 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
@@ -47,6 +48,9 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.seconds
+
+/** 앱 시작 세션 확인용 짧은 타임아웃(ms). */
+private const val FAST_TIMEOUT_MILLIS = 4_000L
 
 /** 공통 HttpClient 생성. 엔진(OkHttp/Darwin/MockEngine)은 밖에서 넣어 테스트에서 바꿀 수 있다. */
 fun createHttpClient(engine: HttpClientEngine): HttpClient = HttpClient(engine) {
@@ -77,7 +81,9 @@ class PoliceThiefApi(
     suspend fun guestLogin(nickname: String): AppResult<GuestLoginResponse> =
         send(HttpMethod.Post, ApiPaths.AUTH_GUEST, authorized = false) { jsonBody(GuestLoginRequest(nickname)) }
 
-    suspend fun me(): AppResult<UserDto> = send(HttpMethod.Get, ApiPaths.USERS_ME)
+    /** [fast] 가 true 면 시작 시 세션 확인용으로 짧은 타임아웃을 쓴다(서버가 죽어 있을 때 오래 붙잡히지 않도록). */
+    suspend fun me(fast: Boolean = false): AppResult<UserDto> =
+        send(HttpMethod.Get, ApiPaths.USERS_ME, timeoutMillis = if (fast) FAST_TIMEOUT_MILLIS else null)
 
     suspend fun sendLocation(request: LocationUpdateRequest): AppResult<LocationDto> =
         send(HttpMethod.Post, ApiPaths.LOCATIONS) { jsonBody(request) }
@@ -139,12 +145,19 @@ class PoliceThiefApi(
         method: HttpMethod,
         path: String,
         authorized: Boolean = true,
+        timeoutMillis: Long? = null,
         crossinline body: HttpRequestBuilder.() -> Unit = {},
     ): AppResult<T> {
         val token = if (authorized) tokenProvider() ?: return AppResult.Failure(AppError.Unauthorized) else null
         return try {
             val response = client.request(urls.baseUrl() + path) {
                 this.method = method
+                timeoutMillis?.let { millis ->
+                    timeout {
+                        connectTimeoutMillis = millis
+                        requestTimeoutMillis = millis
+                    }
+                }
                 token?.let { bearerAuth(it) }
                 body()
             }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,11 +27,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nettwork.policethief.domain.model.GamePlayer
 import com.nettwork.policethief.platform.PlatformBackHandler
@@ -36,6 +45,12 @@ import com.nettwork.policethief.platform.map.GameMap
 import com.nettwork.policethief.platform.map.GameMapState
 import com.nettwork.policethief.platform.map.MapMarker
 import com.nettwork.policethief.platform.map.MarkerKind
+import kotlinx.coroutines.delay
+import com.nettwork.policethief.presentation.components.AlertSlot
+import com.nettwork.policethief.presentation.components.LinearBar
+import com.nettwork.policethief.presentation.components.OutlinedCard16
+import com.nettwork.policethief.presentation.components.QrIcon
+import com.nettwork.policethief.presentation.components.StatusChip
 import com.nettwork.policethief.presentation.components.ConfirmDialog
 import com.nettwork.policethief.presentation.components.EmptyState
 import com.nettwork.policethief.presentation.components.ErrorState
@@ -102,85 +117,243 @@ fun GameMapScreen(
     }
 
     val role = state.me?.role ?: expectedRole
+    val connectionLost = state.connectionWarningRemainingMillis != null
+
+    // 끊김에서 돌아온 직후 3초 동안만 초록 안내를 보여 준다.
+    var showReconnected by remember { mutableStateOf(false) }
+    var wasLost by remember { mutableStateOf(false) }
+    LaunchedEffect(connectionLost) {
+        if (connectionLost) {
+            wasLost = true
+            showReconnected = false
+        } else if (wasLost) {
+            wasLost = false
+            showReconnected = true
+            delay(RECONNECTED_NOTICE_MILLIS)
+            showReconnected = false
+        }
+    }
+
     ScreenContainer(Modifier.safeDrawingPadding()) {
-        // 상단: 남은 시간이 가장 먼저 읽히도록(시각적 위계). 설정성 버튼은 상단에 둔다.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            RoleBadge(role)
-            Spacer(Modifier.padding(4.dp))
-            Text(
-                formatRemaining(state.remainingMillis),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "남은 시간 ${formatRemaining(state.remainingMillis)}" },
-            )
-            TextButton(onClick = onOpenPowerSave, modifier = Modifier.heightIn(min = 48.dp)) { Text("절전") }
-            TextButton(onClick = { showLeaveDialog = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("나가기", color = AppColors.Error) }
-        }
-        if (viewModel.mockController != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MockBadge("MOCK 경기 — 다른 참가자는 가상 인물")
-                TextButton(onClick = { showMockPanel = !showMockPanel }) { Text(if (showMockPanel) "Mock 조작 닫기" else "Mock 조작") }
-            }
-        }
+        // 상단: 역할·남은 시간 카드, 체포/생존 카드, 나가기. 남은 시간이 가장 먼저 읽히게 한다.
+        TopCards(state, role) { showLeaveDialog = true }
         when {
             state.isLoading -> LoadingState("경기 정보를 불러오는 중")
             state.loadError != null && state.game == null -> ErrorState(state.loadError!!, onPrimary = viewModel::refresh)
             else -> {
-                StatusLine(state, role)
-                if (state.isLocationStale || state.othersError != null) {
-                    NoticeBanner(
-                        "오프라인 · 이전 정보 기준" +
-                            (state.othersReceivedAtEpochMillis?.let { " · 마지막 위치 확인: ${formatClockTime(it)}" } ?: ""),
-                    )
-                }
-                state.myLocationError?.let { NoticeBanner("내 위치 오류: $it", color = AppColors.Error) }
-                if (showMockPanel) MockPanel(viewModel, role)
+                // 지도 영역: 칩·알림 한 칸·지도. 연결이 끊기면 이 영역 전체를 덮는다.
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    GameMap(state.toMapState(), Modifier.fillMaxSize().testTag("gameMap"))
-                    if (state.others.isEmpty() && state.othersError == null) {
-                        Text(
-                            "아직 표시할 위치 정보가 없습니다.",
-                            modifier = Modifier.align(Alignment.Center).background(AppColors.Background.copy(alpha = 0.8f)).padding(8.dp),
-                        )
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MyStatusArea(state, role)
+                        // 도둑은 미션 배너가 따로 있으므로 같은 내용의 알림은 알림 칸에서 뺀다.
+                        val alerts = state.alerts(role, showReconnected).filterNot { role == PlayerRole.THIEF && it.message.startsWith("미션") }
+                        alerts.firstOrNull()?.let { top ->
+                            AlertSlot(top.message, top.color, extraCount = alerts.size - 1, modifier = Modifier.testTag("alertSlot"))
+                        }
+                        if (showMockPanel) MockPanel(viewModel, role)
+                        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp))) {
+                            GameMap(state.toMapState(), Modifier.fillMaxSize().testTag("gameMap"))
+                            // 지도 위 작은 칩: 다음 구역 축소까지 남은 시간 / 동료 수감 안내.
+                            Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                state.game?.nextZoneShrink?.let {
+                                    StatusChip(
+                                        "구역 축소까지 ${formatRemaining(it.scheduledAtEpochMillis - state.nowEpochMillis)}",
+                                        containerColor = AppColors.Background.copy(alpha = 0.85f),
+                                    )
+                                }
+                                val jailedMate = state.game?.players?.firstOrNull {
+                                    role == PlayerRole.THIEF && it.role == PlayerRole.THIEF && it.userId != state.me?.userId && it.status == PlayerStatus.JAILED
+                                }
+                                if (jailedMate != null && state.me?.status == PlayerStatus.ACTIVE) {
+                                    StatusChip(
+                                        "${jailedMate.nickname} 수감 중 · 구출하세요",
+                                        containerColor = AppColors.JailContainer,
+                                        contentColor = AppColors.Jail,
+                                    )
+                                }
+                            }
+                            if (state.others.isEmpty() && state.othersError == null) {
+                                Text(
+                                    "아직 표시할 위치 정보가 없습니다.",
+                                    modifier = Modifier.align(Alignment.Center).background(AppColors.Background.copy(alpha = 0.8f)).padding(8.dp),
+                                )
+                            }
+                        }
+                    }
+                    state.connectionWarningRemainingMillis?.let { remaining ->
+                        ConnectionLostOverlay(remaining, state.reconnectAttempt, Modifier.matchParentSize())
                     }
                 }
-                BottomActions(state, role, onOpenQrScan, onOpenMyQr, onOpenEscort)
+                // 캡션 줄은 덮개 밖에 두어 절전 같은 부가 버튼이 끊김 중에도 눌린다.
+                CaptionRow(
+                    state = state,
+                    role = role,
+                    mockToggle = if (viewModel.mockController != null) {
+                        MockToggle(showMockPanel) { showMockPanel = !showMockPanel }
+                    } else null,
+                )
+                BottomActions(state, role, connectionLost, onOpenQrScan, onOpenMyQr, onOpenEscort, onOpenPowerSave)
             }
         }
         Spacer(Modifier.height(4.dp))
     }
 }
 
+private const val RECONNECTED_NOTICE_MILLIS = 3_000L
+
+private class MockToggle(val open: Boolean, val onToggle: () -> Unit)
+
+/** 상단 두 카드(역할·남은 시간 / 체포 또는 생존 수) + 나가기. 나가기는 D-02 확인을 거친다. */
 @Composable
-private fun StatusLine(state: GameMapUiState, role: PlayerRole) {
+private fun TopCards(state: GameMapUiState, role: PlayerRole, onLeave: () -> Unit) {
+    val police = role == PlayerRole.POLICE
+    val accent = if (police) AppColors.PoliceText else AppColors.Thief
+    val total = GameRules.THIEF_COUNT
+    val survivors = state.game?.players?.count { it.role == PlayerRole.THIEF && it.status == PlayerStatus.ACTIVE } ?: 0
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedCard16(Modifier.weight(1.5f)) {
+            Text(
+                if (police) "경찰 · 남은 시간" else "도둑 · 버티면 승리",
+                style = MaterialTheme.typography.bodySmall,
+                color = accent,
+            )
+            Text(
+                formatRemaining(state.remainingMillis),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { contentDescription = "남은 시간 ${formatRemaining(state.remainingMillis)}" },
+            )
+        }
+        OutlinedCard16(Modifier.weight(1f)) {
+            Text(if (police) "체포" else "생존", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+            Text(
+                "${if (police) state.capturedCount else survivors} / $total",
+                style = MaterialTheme.typography.headlineMedium,
+                color = accent,
+            )
+        }
+        TextButton(onClick = onLeave, modifier = Modifier.heightIn(min = 48.dp).testTag("leaveButton")) {
+            Text("나가기", color = AppColors.Error)
+        }
+    }
+}
+
+/** 도둑에게만 내려오는 진행 중 미션 배너: 제목·남은 시간·진행 막대·힌트. */
+@Composable
+private fun MissionBanner(mission: com.nettwork.policethief.domain.model.Mission, nowMillis: Long) {
+    val total = (mission.deadlineAtEpochMillis - mission.startedAtEpochMillis).coerceAtLeast(1)
+    val elapsed = (nowMillis - mission.startedAtEpochMillis).toFloat() / total
+    OutlinedCard16(containerColor = AppColors.ThiefContainer, borderColor = AppColors.Thief, modifier = Modifier.testTag("missionBanner")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("미션 · 지정 구역으로 이동", style = MaterialTheme.typography.labelLarge, color = AppColors.Thief, modifier = Modifier.weight(1f))
+            Text(formatRemaining(mission.deadlineAtEpochMillis - nowMillis), style = MaterialTheme.typography.titleMedium)
+        }
+        LinearBar(elapsed, AppColors.Thief)
+        Text("지도에 표시된 미션 구역 안으로 들어가세요.", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+    }
+}
+
+/** 칩 줄(내 상태·동료·경고·구역). 수감 중인 도둑은 칩 대신 "수감 중" 카드를 보여 준다. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MyStatusArea(state: GameMapUiState, role: PlayerRole) {
     val game = state.game ?: return
-    val thieves = game.players.filter { it.role == PlayerRole.THIEF }
-    if (game.status == com.nettwork.policethief.shared.model.GameStatus.READY) {
-        NoticeBanner("준비 중 · 경기 시작까지 ${formatRemaining((game.startsAtEpochMillis ?: state.nowEpochMillis) - state.nowEpochMillis)}")
+    val me = state.me
+    if (role == PlayerRole.THIEF && me?.status == PlayerStatus.JAILED) {
+        Column(
+            Modifier.fillMaxWidth().background(AppColors.JailCard, RoundedCornerShape(16.dp)).padding(16.dp).testTag("jailCard"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("수감 중", style = MaterialTheme.typography.labelLarge, color = AppColors.Jail)
+            Text("동료 도둑이 내 QR을 스캔하면 구출됩니다.", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
     }
-    val text = if (role == PlayerRole.POLICE) {
-        "체포 ${state.capturedCount}/${GameRules.THIEF_COUNT} · 경고 ${state.me?.warningCount ?: 0}/${GameRules.SPEED_WARNINGS_TO_DISQUALIFY}"
-    } else {
-        "도둑 " + thieves.joinToString(" · ") { "${it.nickname} ${it.status.label()}" } +
-            " · 경고 ${state.me?.warningCount ?: 0}/${GameRules.SPEED_WARNINGS_TO_DISQUALIFY}"
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (role == PlayerRole.THIEF) {
+            me?.let { StatusChip("나 · ${it.status.label()}", containerColor = it.status.chipColors().first, contentColor = it.status.chipColors().second) }
+            game.players.filter { it.role == PlayerRole.THIEF && it.userId != me?.userId }.forEach {
+                StatusChip("${it.nickname} · ${it.status.label()}", containerColor = it.status.chipColors().first, contentColor = it.status.chipColors().second)
+            }
+        }
+        val warnings = me?.warningCount ?: 0
+        val warningText = (if (role == PlayerRole.POLICE) "속도 경고 " else "경고 ") + "$warnings/${GameRules.SPEED_WARNINGS_TO_DISQUALIFY}"
+        if (warnings > 0) StatusChip(warningText, containerColor = AppColors.JailContainer, contentColor = AppColors.Jail) else StatusChip(warningText)
+        val zone = buildString {
+            append("구역 ${game.currentRadiusMeters.toInt()}m")
+            game.nextZoneShrink?.let { append(" → ${it.radiusMeters.toInt()}m") }
+        }
+        StatusChip(zone)
     }
-    Text(text, style = MaterialTheme.typography.bodyLarge)
-    val zone = buildString {
-        append("구역 ${game.currentRadiusMeters.toInt()}m")
-        game.nextZoneShrink?.let { append(" · ${formatRemaining(it.scheduledAtEpochMillis - state.nowEpochMillis)} 뒤 ${it.radiusMeters.toInt()}m 로 축소") }
+    game.activeMission?.let { if (role == PlayerRole.THIEF) MissionBanner(it, state.nowEpochMillis) }
+}
+
+/** 칩 색: 생존은 초록, 호송·수감은 노랑, 실격은 빨강. 색만으로 구분하지 않도록 칩에는 항상 상태 글자가 있다. */
+private fun PlayerStatus.chipColors(): Pair<Color, Color> = when (this) {
+    PlayerStatus.ACTIVE -> AppColors.SuccessContainer to AppColors.Success
+    PlayerStatus.ESCORTED, PlayerStatus.JAILED -> AppColors.JailContainer to AppColors.Jail
+    PlayerStatus.ELIMINATED -> AppColors.JailContainer to AppColors.Error
+}
+
+/** 지도 아래 작은 줄: 마지막 전송·수신 시각 + 부가 버튼(절전, 개발 모드의 Mock 조작). */
+@Composable
+private fun CaptionRow(state: GameMapUiState, role: PlayerRole, mockToggle: MockToggle?) {
+    val sent = state.lastSentAtEpochMillis?.let { "내 위치 전송 ${formatClockTime(it)}" + if (state.sendError != null) " (최근 전송 실패)" else "" }
+        ?: if (state.sendError != null) "위치 전송 실패" else "내 위치 전송 대기 중"
+    val received = state.othersReceivedAtEpochMillis?.let { time ->
+        (if (role == PlayerRole.POLICE) "도둑 위치 " else "동료 위치 ") + "${formatClockTime(time)} 기준"
     }
-    Text(zone, style = MaterialTheme.typography.bodyMedium)
-    if (state.isOutOfZone) {
-        NoticeBanner("⚠ 게임 구역 밖입니다! 바로 구역 안으로 돌아오세요. 계속 벗어나면 실격(무효 경기)됩니다.", color = AppColors.Error)
+    val text = listOfNotNull(if (role == PlayerRole.THIEF) "경찰 위치는 보이지 않습니다" else null, sent, received).joinToString(" · ")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.sendError != null) AppColors.Error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).testTag("mapCaption"),
+        )
+        if (mockToggle != null) {
+            MockBadge("MOCK 경기")
+            TextButton(onClick = mockToggle.onToggle, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (mockToggle.open) "Mock 닫기" else "Mock", color = AppColors.Mock)
+            }
+        }
     }
-    game.activeMission?.let { mission ->
-        NoticeBanner(
-            "미션: 초록 원 안으로 이동 · 남은 시간 ${formatRemaining(mission.deadlineAtEpochMillis - state.nowEpochMillis)}",
-            color = AppColors.Success,
+}
+
+/** 연결이 끊기면 지도 영역을 덮는 전면 경고. 무효 처리까지 남은 시간을 40sp 로 크게 보여 준다. */
+@Composable
+private fun ConnectionLostOverlay(remainingMillis: Long, attempt: Int?, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(AppColors.Scrim)
+            // 아래 지도가 터치를 받지 않게 막는다.
+            .pointerInput(Unit) {}
+            .padding(24.dp)
+            .semantics { liveRegion = LiveRegionMode.Assertive }
+            .testTag("connectionLostOverlay"),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("서버와 연결이 끊어졌습니다", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        Text(
+            formatRemaining(remainingMillis),
+            style = MaterialTheme.typography.displayMedium,
+            color = AppColors.Error,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("connectionLostCountdown"),
+        )
+        Text(
+            "이 시간 안에 다시 연결되지 않으면\n경기가 무효 처리됩니다.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            if (attempt != null) "재연결 시도 중… (${attempt}회째)" else "재연결 시도 중…",
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
         )
     }
-    state.lastSentAtEpochMillis?.let {
-        Text("내 위치 전송: ${formatClockTime(it)}" + (state.sendError?.let { e -> " (최근 전송 실패: $e)" } ?: ""), style = MaterialTheme.typography.bodySmall)
-    } ?: state.sendError?.let { Text("위치 전송 실패: $it", style = MaterialTheme.typography.bodySmall, color = AppColors.Error) }
 }
 
 fun PlayerStatus.label() = when (this) {
@@ -215,42 +388,58 @@ private fun GameMapUiState.toMapState(): GameMapState {
 private fun BottomActions(
     state: GameMapUiState,
     role: PlayerRole,
+    connectionLost: Boolean,
     onOpenQrScan: () -> Unit,
     onOpenMyQr: () -> Unit,
     onOpenEscort: () -> Unit,
+    onOpenPowerSave: () -> Unit,
 ) {
     val gameButton = LocalDimens.current.gamePrimaryButton
+    // 체포·구출 판정은 서버가 하므로 연결이 끊긴 동안은 QR 관련 주 버튼을 잠근다.
+    // 절전 모드는 연결이 끊겨도 쓸 수 있다. 폰 울리기는 서버에 해당 API 가 없어 만들지 않는다.
+    val powerSave = @Composable { modifier: Modifier ->
+        SecondaryActionButton("절전 모드", onOpenPowerSave, modifier.testTag("powerSaveButton"))
+    }
+    if (connectionLost) {
+        if (role == PlayerRole.POLICE) state.escortedThief?.let { SecondaryActionButton("호송 상태 보기", onOpenEscort, Modifier.fillMaxWidth()) }
+        PrimaryActionButton("연결되면 다시 쓸 수 있습니다", {}, height = gameButton, enabled = false, modifier = Modifier.testTag("lockedActionButton"))
+        powerSave(Modifier.fillMaxWidth())
+        return
+    }
     if (role == PlayerRole.POLICE) {
-        val escorted = state.escortedThief
-        if (escorted != null) {
-            NoticeBanner("호송 중: ${escorted.nickname} — 감옥까지 함께 이동하세요")
-            SecondaryActionButton("호송 상태 보기", onOpenEscort, Modifier.fillMaxWidth())
-        }
-        PrimaryActionButton("QR 스캔해서 체포", onOpenQrScan, height = gameButton, modifier = Modifier.testTag("captureButton"))
+        if (state.escortedThief != null) SecondaryActionButton("호송 상태 보기", onOpenEscort, Modifier.fillMaxWidth())
+        PrimaryActionButton(
+            "QR 스캔해서 체포", onOpenQrScan, height = gameButton, modifier = Modifier.testTag("captureButton"),
+            leading = { QrIcon(AppColors.OnAccent) },
+        )
+        powerSave(Modifier.fillMaxWidth())
+    } else if (state.me?.status == PlayerStatus.JAILED) {
+        // 수감 중에는 구출 스캔을 할 수 없으니 할 수 있는 행동 하나만 크게 둔다.
+        PrimaryActionButton(
+            "내 QR 보여주기",
+            onOpenMyQr,
+            height = LocalDimens.current.homePrimaryButton,
+            containerColor = AppColors.Thief,
+            contentColor = AppColors.OnThief,
+            modifier = Modifier.testTag("myQrButton"),
+            leading = { QrIcon(AppColors.OnThief) },
+        )
+        powerSave(Modifier.fillMaxWidth())
     } else {
-        when (state.me?.status) {
-            PlayerStatus.ESCORTED -> NoticeBanner("체포됨 · 경찰과 함께 감옥으로 이동 중입니다. 호송 중에는 구출될 수 없습니다.")
-            PlayerStatus.JAILED -> NoticeBanner("수감 중 · 동료 도둑이 내 QR 을 스캔하면 구출됩니다. [내 QR 보기]를 눌러 보여 주세요.")
-            else -> Unit
-        }
+        PrimaryActionButton(
+            "내 QR 보여주기",
+            onOpenMyQr,
+            height = gameButton,
+            containerColor = AppColors.Thief,
+            contentColor = AppColors.OnThief,
+            modifier = Modifier.testTag("myQrButton"),
+            leading = { QrIcon(AppColors.OnThief) },
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryActionButton(
-                "내 QR 보기",
-                onOpenMyQr,
-                height = gameButton,
-                containerColor = AppColors.Thief,
-                contentColor = AppColors.OnThief,
-                modifier = Modifier.weight(1f),
-            )
             if (state.me?.status == PlayerStatus.ACTIVE) {
-                PrimaryActionButton(
-                    "동료 구출 스캔",
-                    onOpenQrScan,
-                    height = gameButton,
-                    containerColor = AppColors.SurfaceHigh,
-                    modifier = Modifier.weight(1f),
-                )
+                SecondaryActionButton("동료 구출 스캔", onOpenQrScan, Modifier.weight(1f).testTag("rescueScanButton"))
             }
+            powerSave(Modifier.weight(1f))
         }
     }
 }
@@ -314,6 +503,11 @@ private fun EscortDetails(escorted: GamePlayer, state: EscortUiState, viewModel:
     }
 }
 
+/** 연결이 끊긴 본인은 서버가 보낸 PLAYER_DISCONNECTED 를 받을 수 없으므로 단말에서 직접 경고한다. */
+private fun connectionLostMessage(remainingMillis: Long): String =
+    "서버와 연결이 끊어졌습니다. 재연결 중… ${GameRules.RECONNECT_GRACE_MILLIS / 60_000}분 안에 다시 연결되지 않으면 " +
+        "경기가 무효 처리됩니다. 남은 시간 ${formatRemaining(remainingMillis)}"
+
 /** 절전 모드: 최소 정보만 표시. 화면 아무 곳이나 누르면 지도로 돌아간다. */
 @Composable
 fun PowerSaveScreen(gameId: String, onClose: () -> Unit) {
@@ -323,17 +517,33 @@ fun PowerSaveScreen(gameId: String, onClose: () -> Unit) {
         modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable(onClickLabel = "지도로 돌아가기", onClick = onClose)
             .safeDrawingPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
     ) {
-        Text("절전 모드", style = MaterialTheme.typography.titleMedium, color = AppColors.TextSecondary)
+        Spacer(Modifier.height(24.dp))
+        state.connectionWarningRemainingMillis?.let { NoticeBanner(connectionLostMessage(it), color = AppColors.Error) }
+        val roleLabel = when (state.myRole) { PlayerRole.POLICE -> " · 경찰"; PlayerRole.THIEF -> " · 도둑"; null -> "" }
+        Text("절전 모드$roleLabel", style = MaterialTheme.typography.titleMedium, color = AppColors.TextSecondary)
         Text(
             state.endsAtEpochMillis?.let { formatRemaining(it - state.nowEpochMillis) } ?: "--:--",
-            style = MaterialTheme.typography.displayMedium,
-            color = AppColors.TextSecondary,
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = 64.sp),
+            color = AppColors.TextPrimary,
         )
-        Text("체포 ${state.capturedCount}/${GameRules.THIEF_COUNT}" + (state.myStatus?.let { " · 내 상태 ${it.label()}" } ?: ""), color = AppColors.TextSecondary)
-        state.nextShrinkAtEpochMillis?.let {
-            Text("다음 구역 축소까지 ${formatRemaining(it - state.nowEpochMillis)}", color = AppColors.TextSecondary)
+        Text("남은 시간", style = MaterialTheme.typography.bodyMedium, color = AppColors.TextSecondary)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedCard16(Modifier.weight(1f)) {
+                Text(if (state.myRole == PlayerRole.THIEF) "내 상태" else "체포", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+                Text(
+                    if (state.myRole == PlayerRole.THIEF) state.myStatus?.label() ?: "-" else "${state.capturedCount}/${GameRules.THIEF_COUNT}",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+            OutlinedCard16(Modifier.weight(1f)) {
+                Text("구역 축소까지", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+                Text(
+                    state.nextShrinkAtEpochMillis?.let { formatRemaining(it - state.nowEpochMillis) } ?: "--:--",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
         }
         Text(
             when {
@@ -345,7 +555,7 @@ fun PowerSaveScreen(gameId: String, onClose: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Text(
-            state.lastSentAtEpochMillis?.let { "마지막 위치 전송 ${formatClockTime(it)}" } ?: "아직 위치를 전송하지 않았습니다",
+            "📍 " + (state.lastSentAtEpochMillis?.let { "위치 공유 중 · 마지막 전송 ${formatClockTime(it)}" } ?: "아직 위치를 전송하지 않았습니다"),
             color = AppColors.TextSecondary,
             textAlign = TextAlign.Center,
         )
@@ -359,6 +569,7 @@ fun PowerSaveScreen(gameId: String, onClose: () -> Unit) {
             Text("이 플랫폼은 백그라운드 위치 공유를 지원하지 않습니다.", style = MaterialTheme.typography.bodySmall, color = AppColors.Error)
         }
         Text("절전 모드는 지도 그리기와 화면 갱신만 줄입니다. 위치 공유와 경기 알림은 계속됩니다.", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary, textAlign = TextAlign.Center)
-        Text("화면을 누르면 지도로 돌아갑니다", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        Spacer(Modifier.weight(1f))
+        SecondaryActionButton("화면을 눌러 지도 열기", onClose, Modifier.fillMaxWidth())
     }
 }

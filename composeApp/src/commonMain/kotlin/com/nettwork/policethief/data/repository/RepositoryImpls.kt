@@ -74,7 +74,7 @@ class AuthRepositoryImpl(
      */
     override suspend fun restoreSession(): AppResult<SessionRestoreResult> {
         if (local.token() == null) return AppResult.Success(SessionRestoreResult.NoSession)
-        return when (val me = api.me()) {
+        return when (val me = api.me(fast = true)) {
             is AppResult.Success -> {
                 val restored = me.value.toDomain()
                 local.saveUser(restored)

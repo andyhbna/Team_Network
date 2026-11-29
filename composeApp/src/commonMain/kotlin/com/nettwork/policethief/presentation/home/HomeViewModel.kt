@@ -4,12 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nettwork.policethief.config.AppConfig
 import com.nettwork.policethief.domain.repository.DevSettingsRepository
-import com.nettwork.policethief.domain.model.AppError
 import com.nettwork.policethief.domain.model.AppResult
 import com.nettwork.policethief.domain.model.LocationFailureReason
 import com.nettwork.policethief.domain.model.PlayerLocation
 import com.nettwork.policethief.domain.model.RealtimeConnectionState
-import com.nettwork.policethief.domain.model.RealtimeEvent
 import com.nettwork.policethief.domain.model.ServerStatus
 import com.nettwork.policethief.domain.model.User
 import com.nettwork.policethief.domain.repository.AuthRepository
@@ -18,6 +16,9 @@ import com.nettwork.policethief.domain.repository.LocationRepository
 import com.nettwork.policethief.domain.repository.RealtimeRepository
 import com.nettwork.policethief.domain.usecase.CheckServerStatusUseCase
 import com.nettwork.policethief.domain.usecase.locationReason
+import com.nettwork.policethief.platform.AppPermission
+import com.nettwork.policethief.platform.PermissionController
+import com.nettwork.policethief.platform.PermissionState
 import com.nettwork.policethief.shared.model.GameStatus
 import com.nettwork.policethief.shared.model.PlayerRole
 import kotlinx.coroutines.channels.Channel
@@ -38,7 +39,8 @@ data class ResumeTarget(val gameId: String, val started: Boolean, val role: Play
 sealed interface ServerUiState {
     data object Checking : ServerUiState
     data class Online(val status: ServerStatus) : ServerUiState
-    data class Offline(val message: String) : ServerUiState
+    /** retrying = 다시 확인 중. 성공 응답 전까지는 계속 오프라인으로 취급해 매칭을 막는다. */
+    data class Offline(val message: String, val retrying: Boolean = false) : ServerUiState
 }
 
 /** 현재 위치 카드 상태. 실패 시 마지막 위치를 함께 보여 준다(부분 상태). */
@@ -52,20 +54,24 @@ sealed interface LocationUiState {
 data class HomeUiState(
     val user: User? = null,
     val server: ServerUiState = ServerUiState.Checking,
-    val realtime: RealtimeConnectionState = RealtimeConnectionState.Disconnected,
-    val lastRealtimeEvent: RealtimeEvent? = null,
     val location: LocationUiState = LocationUiState.Idle,
-    val lastSentAtEpochMillis: Long? = null,
-    val sendMessage: String? = null,
-    val isSending: Boolean = false,
+    val locationPermissionGranted: Boolean = true,
+    val cameraPermissionGranted: Boolean = true,
     val isMockLocation: Boolean = false,
     val isMockGame: Boolean = false,
     val isDevBuild: Boolean = false,
-)
+) {
+    /**
+     * 서버가 닿지 않으면 매칭을 시작할 수 없다. 서버 없이 화면만 보는 Mock 경기는 예외.
+     * 확인 중일 때는 막지 않는다(느린 응답 때문에 버튼이 깜빡이지 않도록).
+     */
+    val canStartMatching: Boolean get() = server !is ServerUiState.Offline || isMockGame
+}
 
 /**
- * 홈(S-04). 실제 서버와 연결되는 화면:
- * 사용자 정보(GET /api/users/me 로 복구된 값), 서버 상태(GET /api/health), WebSocket 상태, 현재 위치(GPS/테스트 좌표) + 서버 전송.
+ * 홈(S-04). "지금 매칭할 수 있는 상태인가"만 보여 준다:
+ * 사용자 정보(GET /api/users/me 로 복구된 값), 서버 상태(GET /api/health), 현재 위치(GPS/테스트 좌표), 위치·카메라 권한.
+ * 서버 주소·WebSocket·좌표·위치 전송 같은 개발 정보는 설정 화면(개발 빌드)에서 본다.
  */
 class HomeViewModel(
     private val auth: AuthRepository,
@@ -75,6 +81,7 @@ class HomeViewModel(
     devSettings: DevSettingsRepository,
     config: AppConfig,
     private val games: GameRepository,
+    private val permissions: PermissionController,
 ) : ViewModel() {
     private val resumeChannel = Channel<ResumeTarget>(Channel.CONFLATED)
 
@@ -87,29 +94,33 @@ class HomeViewModel(
             isMockGame = devSettings.current.value.useMockGameData,
         ),
     )
-    private val lastEvent = MutableStateFlow<RealtimeEvent?>(null)
 
-    val uiState: StateFlow<HomeUiState> = combine(
-        local, auth.currentUser, realtime.connectionState, lastEvent, combine(locations.lastSentAtEpochMillis, devSettings.current) { a, b -> a to b },
-    ) { state, user, connection, event, (lastSent, dev) ->
-        state.copy(
-            user = user,
-            realtime = connection,
-            lastRealtimeEvent = event,
-            lastSentAtEpochMillis = lastSent,
-            isMockLocation = state.isDevBuild && dev.useMockLocation,
-        )
+    val uiState: StateFlow<HomeUiState> = combine(local, auth.currentUser, devSettings.current) { state, user, dev ->
+        state.copy(user = user, isMockLocation = state.isDevBuild && dev.useMockLocation)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), local.value)
 
     init {
-        viewModelScope.launch { realtime.events.collect { lastEvent.value = it } }
+        refreshPermissions()
         refreshServer()
         refreshLocation()
         realtime.connect()
     }
 
+    /** 설정 앱에서 권한을 바꾸고 돌아왔을 때도 최신 상태를 보이도록 화면이 다시 보일 때마다 부른다. */
+    fun refreshPermissions() {
+        local.update {
+            it.copy(
+                locationPermissionGranted = permissions.status(AppPermission.LOCATION) == PermissionState.GRANTED,
+                cameraPermissionGranted = permissions.status(AppPermission.CAMERA) == PermissionState.GRANTED,
+            )
+        }
+    }
+
     fun refreshServer() {
-        local.update { it.copy(server = ServerUiState.Checking) }
+        local.update {
+            val current = it.server
+            it.copy(server = if (current is ServerUiState.Offline) current.copy(retrying = true) else ServerUiState.Checking)
+        }
         viewModelScope.launch {
             val server = when (val result = checkServer()) {
                 is AppResult.Success -> ServerUiState.Online(result.value)
@@ -137,7 +148,7 @@ class HomeViewModel(
     }
 
     fun refreshLocation() {
-        local.update { it.copy(location = LocationUiState.Loading, sendMessage = null) }
+        local.update { it.copy(location = LocationUiState.Loading) }
         viewModelScope.launch {
             val next = when (val result = locations.fetchCurrentLocation()) {
                 is AppResult.Success -> LocationUiState.Available(result.value)
@@ -145,27 +156,5 @@ class HomeViewModel(
             }
             local.update { it.copy(location = next) }
         }
-    }
-
-    /** 현재 표시 중인 위치를 서버로 보낸다(POST /api/locations). */
-    fun sendLocation() {
-        val location = (local.value.location as? LocationUiState.Available)?.location ?: return
-        if (local.value.isSending) return
-        local.update { it.copy(isSending = true, sendMessage = null) }
-        viewModelScope.launch {
-            val message = when (val result = locations.sendLocation(location)) {
-                is AppResult.Success -> "서버 저장 완료"
-                is AppResult.Failure -> when (result.error) {
-                    AppError.Unauthorized -> "로그인이 만료되어 전송하지 못했습니다."
-                    else -> "전송 실패: ${result.error.userMessage}"
-                }
-            }
-            local.update { it.copy(isSending = false, sendMessage = message) }
-        }
-    }
-
-    fun reconnectRealtime() {
-        realtime.disconnect()
-        realtime.connect()
     }
 }

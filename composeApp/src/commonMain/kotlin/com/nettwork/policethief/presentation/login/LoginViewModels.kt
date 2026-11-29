@@ -1,8 +1,10 @@
-package com.nettwork.policethief.presentation.login
+﻿package com.nettwork.policethief.presentation.login
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nettwork.policethief.config.AppConfig
 import com.nettwork.policethief.domain.model.AppError
+import com.nettwork.policethief.domain.repository.ServerAddressProvider
 import com.nettwork.policethief.domain.model.AppResult
 import com.nettwork.policethief.domain.repository.SessionRestoreResult
 import com.nettwork.policethief.domain.usecase.GuestLoginUseCase
@@ -11,12 +13,9 @@ import com.nettwork.policethief.platform.AppPermission
 import com.nettwork.policethief.platform.PermissionController
 import com.nettwork.policethief.platform.PermissionState
 import com.nettwork.policethief.shared.rules.NicknamePolicy
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -24,7 +23,11 @@ import kotlinx.coroutines.launch
 
 sealed interface LaunchUiState {
     data object Restoring : LaunchUiState
-    data class Failed(val message: String) : LaunchUiState
+    /**
+     * 원인([message]) → 할 일([hint]) 순서로 보여 주기 위해 나눠 둔다.
+     * [serverUrl] 은 개발 빌드에서만 채워진다(설정에서 바꿀 수 있게 현재 주소를 알린다).
+     */
+    data class Failed(val message: String, val hint: String? = null, val serverUrl: String? = null) : LaunchUiState
 }
 
 sealed interface LaunchEvent {
@@ -33,12 +36,24 @@ sealed interface LaunchEvent {
 }
 
 /** 저장된 토큰으로 로그인 상태를 복구한다. 네트워크 오류 시 저장된 프로필로 오프라인 진입한다. */
-class LaunchViewModel(private val restoreSession: RestoreSessionUseCase) : ViewModel() {
+class LaunchViewModel(
+    private val restoreSession: RestoreSessionUseCase,
+    private val urls: ServerAddressProvider,
+    private val config: AppConfig,
+) : ViewModel() {
+    /** 개발 빌드에서만 "서버 주소 바꾸기"를 보여 준다. */
+    val isDevBuild: Boolean get() = config.isDevBuild
+
     private val state = MutableStateFlow<LaunchUiState>(LaunchUiState.Restoring)
     val uiState: StateFlow<LaunchUiState> = state.asStateFlow()
 
-    private val eventChannel = Channel<LaunchEvent>(Channel.BUFFERED)
-    val events: Flow<LaunchEvent> = eventChannel.receiveAsFlow()
+    // 일회성 채널 대신 상태로 보관한다: 화면이 멈춰 있는 동안(설정 화면 위 등) 도착한 이동도 확인(ack) 전까지 사라지지 않는다.
+    private val pending = MutableStateFlow<LaunchEvent?>(null)
+    val pendingNavigation: StateFlow<LaunchEvent?> = pending.asStateFlow()
+
+    fun onNavigationHandled() {
+        pending.value = null
+    }
 
     init {
         restore()
@@ -46,18 +61,25 @@ class LaunchViewModel(private val restoreSession: RestoreSessionUseCase) : ViewM
 
     fun restore() {
         state.value = LaunchUiState.Restoring
+        // 다시 시도하면 이전에 처리되지 않은 이동(예: "새로 로그인")은 무효다.
+        pending.value = null
         viewModelScope.launch {
             when (val result = restoreSession()) {
-                is AppResult.Success -> eventChannel.send(
-                    if (result.value is SessionRestoreResult.Restored) LaunchEvent.GoHome else LaunchEvent.GoLogin,
-                )
-                is AppResult.Failure -> state.value = LaunchUiState.Failed(result.error.userMessage)
+                is AppResult.Success -> pending.value =
+                    if (result.value is SessionRestoreResult.Restored) LaunchEvent.GoHome else LaunchEvent.GoLogin
+                is AppResult.Failure -> state.value = failure(result.error)
             }
         }
     }
 
-    fun continueToLogin() {
-        viewModelScope.launch { eventChannel.send(LaunchEvent.GoLogin) }
+    /** 서버에 닿지 못한 경우 그 사실과 할 일을 분명히 알리고, 개발 빌드에서는 현재 서버 주소도 보여 준다. */
+    private fun failure(error: AppError): LaunchUiState.Failed {
+        if (error !is AppError.Network) return LaunchUiState.Failed(error.userMessage)
+        return LaunchUiState.Failed(
+            message = "서버에 연결하지 못했습니다",
+            hint = "네트워크 상태를 확인하거나, 설정에서 서버 주소를 확인하세요.",
+            serverUrl = if (config.isDevBuild) urls.baseUrl() else null,
+        )
     }
 }
 
@@ -89,8 +111,12 @@ class LoginViewModel(
     private val state = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = state.asStateFlow()
 
-    private val eventChannel = Channel<LoginEvent>(Channel.BUFFERED)
-    val events: Flow<LoginEvent> = eventChannel.receiveAsFlow()
+    private val pending = MutableStateFlow<LoginEvent?>(null)
+    val pendingNavigation: StateFlow<LoginEvent?> = pending.asStateFlow()
+
+    fun onNavigationHandled() {
+        pending.value = null
+    }
 
     fun onNicknameChange(value: String) {
         // 최대 길이보다 약간 더 받아 두고 검증 문구로 안내한다(입력이 갑자기 막히면 혼란스럽기 때문).
@@ -106,7 +132,7 @@ class LoginViewModel(
                 is AppResult.Success -> {
                     state.update { it.copy(isSubmitting = false) }
                     val needsPermission = permissions.status(AppPermission.LOCATION) != PermissionState.GRANTED
-                    eventChannel.send(LoginEvent.LoggedIn(needsPermission))
+                    pending.value = LoginEvent.LoggedIn(needsPermission)
                 }
                 is AppResult.Failure -> state.update {
                     when (val error = result.error) {

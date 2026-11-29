@@ -38,7 +38,9 @@ import com.nettwork.policethief.domain.model.UserPreferences
 import com.nettwork.policethief.domain.repository.DevSettingsRepository
 import com.nettwork.policethief.domain.repository.ServerAddressProvider
 import com.nettwork.policethief.domain.repository.UserPreferencesRepository
+import com.nettwork.policethief.domain.model.AppError
 import com.nettwork.policethief.domain.model.AppResult
+import com.nettwork.policethief.domain.model.PlayerLocation
 import com.nettwork.policethief.domain.model.map
 import com.nettwork.policethief.domain.repository.DevToolsRepository
 import com.nettwork.policethief.domain.repository.GameSessionRepository
@@ -61,7 +63,7 @@ import com.nettwork.policethief.presentation.components.SecondaryActionButton
 import com.nettwork.policethief.presentation.components.SectionCard
 import com.nettwork.policethief.presentation.components.StatusIndicator
 import com.nettwork.policethief.presentation.components.formatClockTime
-import com.nettwork.policethief.presentation.home.realtimeLabel
+import com.nettwork.policethief.presentation.components.formatCoordinate
 import com.nettwork.policethief.presentation.theme.AppColors
 import com.nettwork.policethief.shared.model.PlayerRole
 import kotlinx.coroutines.channels.Channel
@@ -89,7 +91,19 @@ data class SettingsUiState(
     val platformName: String = "",
     val preferences: UserPreferences = UserPreferences(),
     val devMessage: String? = null,
+    /** 개발 빌드 전용: 마지막으로 확인한 현재 위치와 서버 전송 결과. */
+    val devLocation: PlayerLocation? = null,
+    val devLocationMessage: String? = null,
 )
+
+/** WebSocket 연결 상태를 문구·표시색으로(개발 빌드 설정 화면). */
+private fun realtimeLabel(state: RealtimeConnectionState) = when (state) {
+    RealtimeConnectionState.Disconnected -> "연결 안 됨" to AppColors.TextSecondary
+    RealtimeConnectionState.Connecting -> "연결 중…" to AppColors.Jail
+    is RealtimeConnectionState.Connected -> "연결됨 (${formatClockTime(state.sinceEpochMillis)}부터)" to AppColors.Success
+    is RealtimeConnectionState.Reconnecting -> "재연결 대기 ${state.attempt}회차 (${state.delayMillis / 1000}초 후)" to AppColors.Jail
+    is RealtimeConnectionState.Failed -> "실패 — ${state.error.userMessage}" to AppColors.Error
+}
 
 sealed interface SettingsEvent {
     data object LoggedOut : SettingsEvent
@@ -126,6 +140,7 @@ class SettingsViewModel(
 
     init {
         refreshLocalState()
+        if (config.isDevBuild) refreshDevLocation()
         viewModelScope.launch { preferences.current.collect { prefs -> state.update { it.copy(preferences = prefs) } } }
         viewModelScope.launch { auth.currentUser.collect { user -> state.update { it.copy(user = user) } } }
         viewModelScope.launch { realtime.connectionState.collect { c -> state.update { it.copy(realtime = c) } } }
@@ -163,6 +178,33 @@ class SettingsViewModel(
                 is AppResult.Failure -> result.error.userMessage
             }
             state.update { it.copy(healthMessage = message) }
+        }
+    }
+
+    /** 현재 위치(GPS 또는 테스트 좌표)를 다시 읽는다. */
+    fun refreshDevLocation() {
+        state.update { it.copy(devLocationMessage = "위치 확인 중…") }
+        viewModelScope.launch {
+            when (val result = locations.fetchCurrentLocation()) {
+                is AppResult.Success -> state.update { it.copy(devLocation = result.value, devLocationMessage = null) }
+                is AppResult.Failure -> state.update { it.copy(devLocationMessage = result.error.userMessage) }
+            }
+        }
+    }
+
+    /** 표시 중인 위치를 서버로 보낸다(POST /api/locations). */
+    fun sendDevLocation() {
+        val location = state.value.devLocation ?: return
+        state.update { it.copy(devLocationMessage = "전송 중…") }
+        viewModelScope.launch {
+            val message = when (val result = locations.sendLocation(location)) {
+                is AppResult.Success -> "서버 저장 완료"
+                is AppResult.Failure -> when (result.error) {
+                    AppError.Unauthorized -> "로그인이 만료되어 전송하지 못했습니다."
+                    else -> "전송 실패: ${result.error.userMessage}"
+                }
+            }
+            state.update { it.copy(devLocationMessage = message) }
         }
     }
 
@@ -260,30 +302,67 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val user = state.user
+    val loggedIn = user != null
     LaunchedEffect(viewModel) { viewModel.events.collect { onLoggedOut() } }
     ScreenContainer(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("← 홈") }
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp).testTag("settingsBackButton")) {
+                Text(if (loggedIn) "← 홈" else "← 뒤로")
+            }
             ScreenTitle("설정")
         }
-        SectionCard {
-            Text("계정", style = MaterialTheme.typography.titleMedium)
-            Text(state.user?.let { "${it.nickname} (ID ${it.userId.take(8)}…)" } ?: "로그인 정보 없음")
-            Text("게스트 계정은 이 기기에만 저장됩니다.", style = MaterialTheme.typography.bodySmall)
-        }
-        SectionCard {
-            Text("서버 연결", style = MaterialTheme.typography.titleMedium)
-            Text(state.effectiveServerUrl, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("serverUrl"))
-            SecondaryActionButton("서버 상태 확인 (GET /api/health)", viewModel::checkHealth, Modifier.fillMaxWidth())
-            state.healthMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            val (label, color) = realtimeLabel(state.realtime)
-            StatusIndicator("WebSocket: $label", color)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryActionButton("연결", viewModel::connectRealtime)
-                SecondaryActionButton("해제", viewModel::disconnectRealtime)
-                SecondaryActionButton("테스트 이벤트", viewModel::sendTestEvent)
+        // 로그인 전(서버 장애로 시작 화면에서 들어온 경우 등)에는 계정 관련 항목을 숨긴다.
+        if (user != null) {
+            SectionCard {
+                Text("계정", style = MaterialTheme.typography.titleMedium)
+                Text("${user.nickname} (ID ${user.userId.take(8)}…)")
+                Text("게스트 계정은 이 기기에만 저장됩니다.", style = MaterialTheme.typography.bodySmall)
             }
-            state.realtimeEvents.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        // 서버 주소·REST·WebSocket·좌표 같은 개발 정보는 홈에서 옮겨 온 것이므로 개발 빌드에서만 보인다.
+        if (state.isDevBuild) {
+            SectionCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("서버 연결", style = MaterialTheme.typography.titleMedium)
+                    MockBadge("DEV")
+                }
+                Text(state.effectiveServerUrl, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("serverUrl"))
+                SecondaryActionButton("서버 상태 확인 (GET /api/health)", viewModel::checkHealth, Modifier.fillMaxWidth())
+                state.healthMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                val (label, color) = realtimeLabel(state.realtime)
+                StatusIndicator("WebSocket: $label", color)
+                if (loggedIn) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryActionButton("연결", viewModel::connectRealtime)
+                        SecondaryActionButton("해제", viewModel::disconnectRealtime)
+                        SecondaryActionButton("테스트 이벤트", viewModel::sendTestEvent)
+                    }
+                    state.realtimeEvents.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            SectionCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("현재 위치", style = MaterialTheme.typography.titleMedium)
+                    MockBadge("DEV")
+                }
+                state.devLocation?.let { location ->
+                    Text(
+                        "위도 ${formatCoordinate(location.latitude)}, 경도 ${formatCoordinate(location.longitude)}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("currentLocationText"),
+                    )
+                    Text(
+                        "정확도 ±${location.accuracyMeters.toInt()}m · 측정 ${formatClockTime(location.timestampEpochMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryActionButton("위치 새로고침", viewModel::refreshDevLocation)
+                    if (loggedIn) SecondaryActionButton("서버로 전송", viewModel::sendDevLocation, enabled = state.devLocation != null)
+                }
+                state.devLocationMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
         }
         SectionCard {
             Text("권한·알림", style = MaterialTheme.typography.titleMedium)
@@ -303,7 +382,10 @@ fun SettingsScreen(
                 SecondaryActionButton("권한 안내", onOpenPermissions)
                 SecondaryActionButton("설정 열기", viewModel::openAppSettings)
             }
-            if (state.backgroundSupported) {
+            // 백그라운드 위치 공유는 로그인 토큰이 있어야 동작하므로 로그인 후에만 보인다.
+            if (!loggedIn) {
+                Text("백그라운드 위치 공유는 로그인 후에 설정할 수 있습니다.", style = MaterialTheme.typography.bodySmall)
+            } else if (state.backgroundSupported) {
                 ToggleRow("경기 중 백그라운드 위치 공유 자동 시작", state.preferences.backgroundLocation) { checked ->
                     viewModel.updatePreferences { it.copy(backgroundLocation = checked) }
                 }
@@ -324,20 +406,20 @@ fun SettingsScreen(
             }
             Text("알림 권한을 거부해도 앱 안 배너로 알려 드립니다. 절전 모드는 지도 그리기만 줄이고 위치 공유는 유지합니다.", style = MaterialTheme.typography.bodySmall)
         }
-        if (state.isDevBuild) DeveloperSection(state.dev, state.devMessage, viewModel)
+        if (state.isDevBuild) DeveloperSection(state.dev, state.devMessage, loggedIn, viewModel)
         SectionCard {
             Text("앱 정보", style = MaterialTheme.typography.titleMedium)
             Text("버전 ${state.appVersion} · ${state.platformName}${if (state.isDevBuild) " · 개발 빌드" else ""}")
             Text("지도 데이터 © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
         }
-        SecondaryActionButton("로그아웃", viewModel::logout, Modifier.fillMaxWidth().testTag("logoutButton"))
+        if (loggedIn) SecondaryActionButton("로그아웃", viewModel::logout, Modifier.fillMaxWidth().testTag("logoutButton"))
         Spacer(Modifier.height(24.dp))
     }
 }
 
 /** 개발자 테스트 모드. 개발 빌드에서만 보인다. */
 @Composable
-private fun DeveloperSection(dev: DevSettings, devMessage: String?, viewModel: SettingsViewModel) {
+private fun DeveloperSection(dev: DevSettings, devMessage: String?, loggedIn: Boolean, viewModel: SettingsViewModel) {
     var serverUrl by remember(dev.serverUrlOverride) { mutableStateOf(dev.serverUrlOverride) }
     var latText by remember(dev.mockLatitude) { mutableStateOf(dev.mockLatitude.toString()) }
     var lonText by remember(dev.mockLongitude) { mutableStateOf(dev.mockLongitude.toString()) }
@@ -374,18 +456,21 @@ private fun DeveloperSection(dev: DevSettings, devMessage: String?, viewModel: S
         }
         Text("테스트 좌표는 source=MOCK 으로 전송되어 서버에서 실제 위치와 구분됩니다(서버 PNT_ALLOW_MOCK_LOCATIONS=true 필요).", style = MaterialTheme.typography.bodySmall)
 
-        Text("서버 개발자 도구 (서버 PNT_DEV_TOOLS=true 일 때만 동작)", style = MaterialTheme.typography.bodyMedium)
-        Text("휴대폰 1대로 4인 경기를 시험할 때: [봇 3명 만들기] → 홈에서 [매칭 찾기] → 시간 이동으로 준비·종료 확인.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryActionButton("봇 3명 만들기", viewModel::createBots)
-            SecondaryActionButton("봇 체포 스캔", viewModel::botScan)
+        // 서버 개발자 도구는 로그인 토큰이 필요하므로 로그인 후에만 보인다.
+        if (loggedIn) {
+            Text("서버 개발자 도구 (서버 PNT_DEV_TOOLS=true 일 때만 동작)", style = MaterialTheme.typography.bodyMedium)
+            Text("휴대폰 1대로 4인 경기를 시험할 때: [봇 3명 만들기] → 홈에서 [매칭 찾기] → 시간 이동으로 준비·종료 확인.", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryActionButton("봇 3명 만들기", viewModel::createBots)
+                SecondaryActionButton("봇 체포 스캔", viewModel::botScan)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryActionButton("+30초", { viewModel.advanceClock(30_000) })
+                SecondaryActionButton("+5분", { viewModel.advanceClock(5 * 60_000) })
+                SecondaryActionButton("+30분", { viewModel.advanceClock(30 * 60_000) })
+            }
+            devMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Mock) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryActionButton("+30초", { viewModel.advanceClock(30_000) })
-            SecondaryActionButton("+5분", { viewModel.advanceClock(5 * 60_000) })
-            SecondaryActionButton("+30분", { viewModel.advanceClock(30 * 60_000) })
-        }
-        devMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Mock) }
 
         ToggleRow("서버 없이 Mock 경기로 화면만 확인 (앱 재시작 후 적용)", dev.useMockGameData) { checked -> viewModel.updateDev { it.copy(useMockGameData = checked) } }
         Text("켜면 서버 판정 없이 가상 참가자로 화면 흐름만 봅니다. 실제 경기는 꺼 둔 상태(기본)에서 진행하세요.", style = MaterialTheme.typography.bodySmall)
