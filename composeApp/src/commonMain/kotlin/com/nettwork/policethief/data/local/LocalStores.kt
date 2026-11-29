@@ -87,11 +87,12 @@ class DevSettingsStore(private val settings: Settings, private val config: AppCo
         settings.putString(KEY_SERVER_URL, next.serverUrlOverride.trim())
         settings.putBoolean(KEY_USE_MOCK_GAME, next.useMockGameData)
         settings.putString(KEY_MOCK_ROLE, next.mockRole?.name ?: "")
+        settings.putBoolean(KEY_SHOW_DEVELOPER_UI, next.showDeveloperUi)
         state.value = next
     }
 
     private fun load(): DevSettings {
-        if (!config.isDevBuild) return DevSettings(useMockGameData = false)
+        if (!config.isDevBuild) return DevSettings(showDeveloperUi = false)
         return DevSettings(
             useMockLocation = settings.getBoolean(KEY_USE_MOCK_LOCATION, false),
             mockLatitude = settings.getDouble(KEY_MOCK_LAT, DevSettings.DEFAULT_MOCK_LATITUDE),
@@ -100,6 +101,7 @@ class DevSettingsStore(private val settings: Settings, private val config: AppCo
             serverUrlOverride = settings.getString(KEY_SERVER_URL, ""),
             useMockGameData = settings.getBoolean(KEY_USE_MOCK_GAME, false),
             mockRole = settings.getString(KEY_MOCK_ROLE, "").takeIf { it.isNotEmpty() }?.let(PlayerRole::valueOf),
+            showDeveloperUi = settings.getBoolean(KEY_SHOW_DEVELOPER_UI, true),
         )
     }
 
@@ -111,6 +113,7 @@ class DevSettingsStore(private val settings: Settings, private val config: AppCo
         const val KEY_SERVER_URL = "dev.serverUrlOverride"
         const val KEY_USE_MOCK_GAME = "dev.useMockGameData"
         const val KEY_MOCK_ROLE = "dev.mockRole"
+        const val KEY_SHOW_DEVELOPER_UI = "dev.showDeveloperUi"
     }
 }
 

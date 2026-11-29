@@ -188,6 +188,11 @@ class SettingsViewModel(
         refreshLocalState()
     }
 
+    fun setDeveloperUiVisible(visible: Boolean) {
+        devSettings.update { it.copy(showDeveloperUi = visible) }
+        refreshLocalState()
+    }
+
     fun updatePreferences(transform: (UserPreferences) -> UserPreferences) = preferences.update(transform)
 
     // ---- 개발자 도구(개발 서버 PNT_DEV_TOOLS=true 에서만 동작) ----
@@ -260,6 +265,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val showDeveloperUi = state.isDevBuild && state.dev.showDeveloperUi
     LaunchedEffect(viewModel) { viewModel.events.collect { onLoggedOut() } }
     ScreenContainer(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -324,12 +330,16 @@ fun SettingsScreen(
             }
             Text("알림 권한을 거부해도 앱 안 배너로 알려 드립니다. 절전 모드는 지도 그리기만 줄이고 위치 공유는 유지합니다.", style = MaterialTheme.typography.bodySmall)
         }
-        if (state.isDevBuild) DeveloperSection(state.dev, state.devMessage, viewModel)
         SectionCard {
             Text("앱 정보", style = MaterialTheme.typography.titleMedium)
-            Text("버전 ${state.appVersion} · ${state.platformName}${if (state.isDevBuild) " · 개발 빌드" else ""}")
+            Text("버전 ${state.appVersion} · ${state.platformName}${if (showDeveloperUi) " · 개발 빌드" else ""}")
             Text("지도 데이터 © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors", style = MaterialTheme.typography.bodySmall)
+            if (state.isDevBuild) {
+                ToggleRow("개발자 UI 표시", showDeveloperUi, viewModel::setDeveloperUiVisible)
+                Text("테스트 메뉴와 빌드 표시만 바뀝니다.", style = MaterialTheme.typography.bodySmall)
+            }
         }
+        if (showDeveloperUi) DeveloperSection(state.dev, state.devMessage, viewModel)
         SecondaryActionButton("로그아웃", viewModel::logout, Modifier.fillMaxWidth().testTag("logoutButton"))
         Spacer(Modifier.height(24.dp))
     }

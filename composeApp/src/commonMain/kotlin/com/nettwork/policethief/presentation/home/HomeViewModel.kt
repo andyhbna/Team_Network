@@ -60,7 +60,7 @@ data class HomeUiState(
     val isSending: Boolean = false,
     val isMockLocation: Boolean = false,
     val isMockGame: Boolean = false,
-    val isDevBuild: Boolean = false,
+    val showDeveloperUi: Boolean = false,
 )
 
 /**
@@ -83,8 +83,8 @@ class HomeViewModel(
     private var resumeChecked = false
     private val local = MutableStateFlow(
         HomeUiState(
-            isDevBuild = config.isDevBuild,
-            isMockGame = devSettings.current.value.useMockGameData,
+            showDeveloperUi = config.isDevBuild && devSettings.current.value.showDeveloperUi,
+            isMockGame = config.isDevBuild && devSettings.current.value.useMockGameData,
         ),
     )
     private val lastEvent = MutableStateFlow<RealtimeEvent?>(null)
@@ -97,7 +97,8 @@ class HomeViewModel(
             realtime = connection,
             lastRealtimeEvent = event,
             lastSentAtEpochMillis = lastSent,
-            isMockLocation = state.isDevBuild && dev.useMockLocation,
+            isMockLocation = config.isDevBuild && dev.useMockLocation,
+            showDeveloperUi = config.isDevBuild && dev.showDeveloperUi,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), local.value)
 

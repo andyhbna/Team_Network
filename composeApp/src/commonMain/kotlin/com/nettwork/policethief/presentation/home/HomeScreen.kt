@@ -67,9 +67,9 @@ fun HomeScreen(
             TextButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("설정") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (state.isDevBuild) {
+            if (state.showDeveloperUi || state.isMockLocation || state.isMockGame) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MockBadge("개발 빌드")
+                    if (state.showDeveloperUi) MockBadge("개발 빌드")
                     if (state.isMockLocation) MockBadge("테스트 좌표 사용 중")
                     if (state.isMockGame) MockBadge("게임 화면 = MOCK")
                 }

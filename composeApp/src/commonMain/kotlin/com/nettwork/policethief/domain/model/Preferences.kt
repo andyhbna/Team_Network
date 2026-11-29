@@ -13,6 +13,8 @@ data class DevSettings(
     /** true: 서버 없이 화면만 확인하는 Mock 경기 / false(기본): 실제 서버 판정. 앱 재시작 후 적용. */
     val useMockGameData: Boolean = false,
     val mockRole: PlayerRole? = null,
+    /** 배지와 테스트 메뉴의 표시 여부. 실제 연결, GPS 및 Mock 설정에는 영향을 주지 않는다. */
+    val showDeveloperUi: Boolean = true,
 ) {
     companion object {
         // 기본 테스트 좌표: 서울특별시청
