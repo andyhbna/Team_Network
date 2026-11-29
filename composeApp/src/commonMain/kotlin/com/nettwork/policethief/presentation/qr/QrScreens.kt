@@ -1,7 +1,9 @@
 package com.nettwork.policethief.presentation.qr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -55,6 +58,7 @@ import com.nettwork.policethief.presentation.components.SectionCard
 import com.nettwork.policethief.presentation.components.formatClockTime
 import com.nettwork.policethief.presentation.game.label
 import com.nettwork.policethief.presentation.theme.AppColors
+import com.nettwork.policethief.presentation.theme.LocalDimens
 import com.nettwork.policethief.shared.model.PlayerRole
 import com.nettwork.policethief.shared.model.PlayerStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -203,47 +207,66 @@ fun QrScanScreen(gameId: String, onClose: () -> Unit) {
             onDismiss = viewModel::dismissEscortDialog,
         )
     }
-    ScreenContainer(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(16.dp))
-        ScreenTitle(state.title)
-        if (viewModel.mockController != null) MockBadge("MOCK 판정 — 실제 서버 검증 아님")
-        state.loadError?.let { ErrorState(it, primaryLabel = "닫기", onPrimary = onClose) }
-
-        // 카메라 미리보기 영역
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).background(AppColors.Surface, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
+    val canScan = !state.gameEnded && state.cameraPermission == PermissionState.GRANTED
+    val itemGap = LocalDimens.current.itemGap
+    ScreenContainer(Modifier.safeDrawingPadding()) {
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(itemGap),
         ) {
-            when {
-                state.gameEnded -> Text("경기가 끝나 더 이상 스캔할 수 없습니다.", textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-                state.cameraPermission == PermissionState.GRANTED -> QrScannerView(onScanned = viewModel::onScanned, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-                else -> EmptyState(message = "QR 스캔에는 카메라 권한이 필요합니다.", actionLabel = "카메라 권한 요청", onAction = requestCamera)
+            ScreenTitle(state.title)
+            if (viewModel.mockController != null) MockBadge("MOCK 판정 — 실제 서버 검증 아님")
+            state.loadError?.let { ErrorState(it, primaryLabel = null) }
+
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(AppColors.Surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    state.gameEnded -> Text("경기가 끝나 더 이상 스캔할 수 없습니다.", textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                    canScan -> QrScannerView(onScanned = viewModel::onScanned, modifier = Modifier.matchParentSize())
+                    else -> EmptyState(message = "QR 스캔에는 카메라 권한이 필요합니다.", actionLabel = "카메라 권한 요청", onAction = requestCamera)
+                }
+            }
+
+            when (val phase = state.phase) {
+                ScanPhase.Ready -> Unit
+                ScanPhase.Verifying -> LoadingState("서버에서 확인 중")
+                is ScanPhase.Accepted -> NoticeBanner(phase.message, color = AppColors.Success)
+                is ScanPhase.Rejected -> ErrorState(phase.message, primaryLabel = "다시 스캔", onPrimary = viewModel::resetScan)
+                is ScanPhase.Unconfirmed -> {
+                    NoticeBanner("${phase.message} · 처리 시각 ${formatClockTime(phase.atEpochMillis)}")
+                    SecondaryActionButton("다시 확인", viewModel::retryLast, Modifier.fillMaxWidth())
+                }
+            }
+
+            val tokens = viewModel.mockTokens()
+            if (tokens.isNotEmpty() && state.phase == ScanPhase.Ready) {
+                SectionCard {
+                    Text("Mock 스캔 시뮬레이션 (개발 모드)", style = MaterialTheme.typography.bodySmall, color = AppColors.Mock)
+                    tokens.forEach { (label, token) -> SecondaryActionButton("스캔: $label", { viewModel.onScanned(token) }, Modifier.fillMaxWidth()) }
+                }
             }
         }
 
-        when (val phase = state.phase) {
-            ScanPhase.Ready -> Text("QR 을 화면 중앙에 맞춰 주세요.", style = MaterialTheme.typography.bodyLarge)
-            ScanPhase.Verifying -> LoadingState("서버에서 확인 중")
-            is ScanPhase.Accepted -> {
-                NoticeBanner(phase.message, color = AppColors.Success)
-                SecondaryActionButton("지도로 돌아가기", onClose, Modifier.fillMaxWidth())
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(itemGap),
+        ) {
+            if (canScan && state.phase == ScanPhase.Ready) {
+                Text(
+                    "QR을 화면 중앙에 맞춰 주세요.",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                )
             }
-            is ScanPhase.Rejected -> ErrorState(phase.message, primaryLabel = "다시 스캔", onPrimary = viewModel::resetScan)
-            is ScanPhase.Unconfirmed -> {
-                NoticeBanner("${phase.message} · 처리 시각 ${formatClockTime(phase.atEpochMillis)}")
-                SecondaryActionButton("다시 확인", viewModel::retryLast, Modifier.fillMaxWidth())
-            }
+            SecondaryActionButton(
+                if (state.phase is ScanPhase.Accepted) "지도로 돌아가기" else "닫기",
+                onClose,
+                Modifier.fillMaxWidth(),
+            )
         }
-
-        val tokens = viewModel.mockTokens()
-        if (tokens.isNotEmpty() && state.phase == ScanPhase.Ready) {
-            SectionCard {
-                Text("Mock 스캔 시뮬레이션 (개발 모드)", style = MaterialTheme.typography.bodySmall, color = AppColors.Mock)
-                tokens.forEach { (label, token) -> SecondaryActionButton("스캔: $label", { viewModel.onScanned(token) }, Modifier.fillMaxWidth()) }
-            }
-        }
-        SecondaryActionButton("닫기", onClose, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(16.dp))
     }
 }
 

@@ -45,7 +45,13 @@ actual fun QrScannerView(onScanned: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnScanned by rememberUpdatedState(onScanned)
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val previewView = remember {
+        PreviewView(context).apply {
+            // TextureView keeps the preview within the Compose scroll area's clip bounds.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
     var error by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
