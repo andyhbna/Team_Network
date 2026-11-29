@@ -1,7 +1,6 @@
 package com.nettwork.policethief.presentation.home
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nettwork.policethief.domain.model.LocationFailureReason
@@ -57,6 +55,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pinLocationCard = !state.showDeveloperUi && state.location is LocationUiState.Available
+    val scrollState = rememberScrollState()
     // 앱 재실행·재접속: 서버에 진행 중인 경기가 있으면 홈이 아니라 그 경기 화면으로 돌아간다(지시서 24.3).
     androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.resume.collect(onResumeGame) }
     ScreenContainer(Modifier.safeDrawingPadding()) {
@@ -68,31 +68,32 @@ fun HomeScreen(
             )
             TextButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("설정") }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val compactMapHeight = 220.dp
-            // 위치 설명과 새로고침 버튼의 높이를 남긴다. 작은 화면이나 큰 글자는 스크롤로 대응한다.
-            val mapHeight = if (state.showDeveloperUi) compactMapHeight else (maxHeight - 176.dp).coerceAtLeast(compactMapHeight)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (state.showDeveloperUi || state.isMockLocation || state.isMockGame) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (state.showDeveloperUi) MockBadge("개발 빌드")
-                        if (state.isMockLocation) MockBadge("테스트 좌표 사용 중")
-                        if (state.isMockGame) MockBadge("게임 화면 = MOCK")
-                    }
-                    Spacer(Modifier.height(8.dp))
+        // 일반 화면의 지도는 스크롤 컨테이너 밖에 두어 드래그할 때 카드 전체가 따라 움직이지 않게 한다.
+        Column(
+            Modifier.weight(1f)
+                .fillMaxWidth()
+                .then(if (pinLocationCard) Modifier else Modifier.verticalScroll(scrollState)),
+        ) {
+            if (state.showDeveloperUi || state.isMockLocation || state.isMockGame) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.showDeveloperUi) MockBadge("개발 빌드")
+                    if (state.isMockLocation) MockBadge("테스트 좌표 사용 중")
+                    if (state.isMockGame) MockBadge("게임 화면 = MOCK")
                 }
-                if (state.showDeveloperUi) {
-                    ServerCard(state, onRetry = viewModel::refreshServer, onReconnect = viewModel::reconnectRealtime)
-                    Spacer(Modifier.height(8.dp))
-                }
-                LocationCard(
-                    state = state,
-                    mapHeight = mapHeight,
-                    onRefresh = viewModel::refreshLocation,
-                    onSend = if (state.showDeveloperUi) viewModel::sendLocation else null,
-                    onOpenPermissions = onOpenPermissions,
-                )
+                Spacer(Modifier.height(8.dp))
             }
+            if (state.showDeveloperUi) {
+                ServerCard(state, onRetry = viewModel::refreshServer, onReconnect = viewModel::reconnectRealtime)
+                Spacer(Modifier.height(8.dp))
+            }
+            LocationCard(
+                state = state,
+                expandMap = pinLocationCard,
+                onRefresh = viewModel::refreshLocation,
+                onSend = if (state.showDeveloperUi) viewModel::sendLocation else null,
+                onOpenPermissions = onOpenPermissions,
+                modifier = if (pinLocationCard) Modifier.weight(1f) else Modifier,
+            )
         }
         PrimaryActionButton(
             text = "매칭 시작",
@@ -138,18 +139,19 @@ fun realtimeLabel(state: RealtimeConnectionState) = when (state) {
 @Composable
 private fun LocationCard(
     state: HomeUiState,
-    mapHeight: Dp,
+    expandMap: Boolean,
     onRefresh: () -> Unit,
     onSend: (() -> Unit)?,
     onOpenPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    SectionCard {
+    SectionCard(modifier) {
         Text("현재 위치", style = MaterialTheme.typography.titleMedium)
         when (val location = state.location) {
             LocationUiState.Idle, LocationUiState.Loading -> LoadingState("현재 위치 확인 중")
             is LocationUiState.Available -> {
                 LocationDetails(location.location)
-                HomeMap(location.location, mapHeight)
+                HomeMap(location.location, if (expandMap) Modifier.weight(1f) else Modifier.height(220.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryActionButton("위치 새로고침", onRefresh)
                     if (onSend != null) {
@@ -198,10 +200,10 @@ private fun LocationDetails(location: PlayerLocation) {
 }
 
 @Composable
-private fun HomeMap(location: PlayerLocation, height: Dp) {
+private fun HomeMap(location: PlayerLocation, modifier: Modifier) {
     val me = GeoPoint(location.latitude, location.longitude)
     GameMap(
         state = GameMapState(center = me, markers = listOf(MapMarker("me", me, "나", MarkerKind.ME))),
-        modifier = Modifier.fillMaxWidth().height(height).testTag("homeMap"),
+        modifier = modifier.fillMaxWidth().testTag("homeMap"),
     )
 }
