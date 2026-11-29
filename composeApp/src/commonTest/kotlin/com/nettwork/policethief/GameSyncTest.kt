@@ -1,6 +1,7 @@
-package com.nettwork.policethief
+﻿package com.nettwork.policethief
 
 import com.nettwork.policethief.core.ServerClock
+import com.nettwork.policethief.data.remote.WebSocketRealtimeRepository
 import com.nettwork.policethief.data.repository.GameNotices
 import com.nettwork.policethief.data.repository.GameSessionRepositoryImpl
 import com.nettwork.policethief.data.repository.RemoteGameRepository
@@ -37,6 +38,12 @@ import com.nettwork.policethief.shared.model.LocationSource
 import com.nettwork.policethief.shared.model.PlayerConnectionState
 import com.nettwork.policethief.shared.model.PlayerRole
 import com.nettwork.policethief.shared.model.PlayerStatus
+import com.nettwork.policethief.presentation.game.GameMapUiState
+import com.nettwork.policethief.presentation.game.PowerSaveUiState
+import com.nettwork.policethief.presentation.game.connectionGraceRemainingMillis
+import com.nettwork.policethief.shared.rules.GameRules
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -91,8 +98,13 @@ private class FakeGames : GameRepository {
 
 private class FakeRealtime : RealtimeRepository {
     val flow = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 16)
-    override val connectionState: StateFlow<RealtimeConnectionState> = MutableStateFlow(RealtimeConnectionState.Disconnected)
+    val state = MutableStateFlow<RealtimeConnectionState>(RealtimeConnectionState.Connected(TEST_NOW))
+    var persistent = false
+    override val connectionState: StateFlow<RealtimeConnectionState> = state
     override val events: Flow<RealtimeEvent> = flow
+    override fun setPersistentRetry(enabled: Boolean) {
+        persistent = enabled
+    }
     override fun connect() = Unit
     override fun disconnect() = Unit
     override suspend fun requestTestEvent(message: String): AppResult<Unit> = AppResult.Success(Unit)
@@ -240,6 +252,53 @@ class GameSessionRepositoryTest {
     }
 
     @Test
+    fun connectionLoss_isTrackedLocally_andClearedOnReconnect() = runTest {
+        val s = Setup(this)
+        s.games.snapshots += GameSnapshot(game(1), emptyList(), emptyList(), 0)
+        s.repo.start(GAME)
+        runCurrent()
+        assertTrue(s.realtime.persistent, "경기 중에는 횟수 제한 없이 재연결한다")
+        assertNull(s.repo.state.value?.connectionLostSinceEpochMillis)
+
+        s.realtime.state.value = RealtimeConnectionState.Reconnecting(1, 1_000, "끊김")
+        runCurrent()
+        assertEquals(TEST_NOW, s.repo.state.value?.connectionLostSinceEpochMillis)
+        // 경고는 짧은 끊김을 무시한 뒤 시작하고, 최초 감지 시각부터 3분을 센다.
+        assertNull(connectionGraceRemainingMillis(TEST_NOW, TEST_NOW + 1_000))
+        assertEquals(GameRules.RECONNECT_GRACE_MILLIS - 10_000, connectionGraceRemainingMillis(TEST_NOW, TEST_NOW + 10_000))
+        assertEquals(0L, connectionGraceRemainingMillis(TEST_NOW, TEST_NOW + GameRules.RECONNECT_GRACE_MILLIS + 5_000))
+
+        s.realtime.state.value = RealtimeConnectionState.Connected(TEST_NOW + 20_000)
+        runCurrent()
+        assertNull(s.repo.state.value?.connectionLostSinceEpochMillis)
+
+        s.repo.stop()
+        assertTrue(!s.realtime.persistent)
+    }
+
+    @Test
+    fun endedSnapshot_turnsOffPersistentRetry() = runTest {
+        val s = Setup(this)
+        s.games.snapshots += GameSnapshot(game(1), emptyList(), emptyList(), 0)
+        s.repo.start(GAME)
+        runCurrent()
+        assertTrue(s.realtime.persistent)
+        s.games.snapshots += GameSnapshot(game(2, status = GameStatus.FINISHED), emptyList(), emptyList(), 0)
+        s.repo.refresh()
+        assertTrue(!s.realtime.persistent, "종료 스냅샷을 받으면 stop() 전이라도 무제한 재연결을 끈다")
+    }
+
+    @Test
+    fun connectionWarning_usesDeviceClock_notSkewedServerClock() {
+        val lost = TEST_NOW
+        // 서버 시계가 1시간 느려도 경고 경과 시간은 끊김을 감지한 단말 시계 기준으로 센다.
+        val map = GameMapUiState(nowEpochMillis = TEST_NOW - 3_600_000, deviceNowEpochMillis = lost + 10_000, connectionLostSinceEpochMillis = lost)
+        assertEquals(GameRules.RECONNECT_GRACE_MILLIS - 10_000, map.connectionWarningRemainingMillis)
+        val power = PowerSaveUiState(nowEpochMillis = TEST_NOW + 3_600_000, deviceNowEpochMillis = lost + 10_000, connectionLostSinceEpochMillis = lost)
+        assertEquals(GameRules.RECONNECT_GRACE_MILLIS - 10_000, power.connectionWarningRemainingMillis)
+    }
+
+    @Test
     fun backgroundServiceStarts_andAppDoesNotDoubleSend() = runTest {
         val s = Setup(this)
         s.games.snapshots += GameSnapshot(game(1), emptyList(), emptyList(), 0)
@@ -249,6 +308,36 @@ class GameSessionRepositoryTest {
         runCurrent()
         assertEquals(1, s.background.starts)
         assertEquals(0, s.locations.sent, "백그라운드 서비스가 보내는 동안 앱은 따로 보내지 않는다")
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RealtimeRetryTest {
+    private fun TestScope.repository(): WebSocketRealtimeRepository {
+        val api = TestApi(InMemoryTokenStorage("tok")) { respondJson(ErrorResponse.serializer(), ErrorResponse(ErrorCode.NOT_FOUND, "없음")) }
+        val client = HttpClient(MockEngine { throw IOException("network down") })
+        return WebSocketRealtimeRepository(client, api.urls, { "tok" }, FixedClock(), backgroundScope)
+    }
+
+    @Test
+    fun outsideGame_givesUpAfterMaxAttempts() = runTest {
+        val repo = repository()
+        repo.connect()
+        advanceTimeBy(600_000)
+        runCurrent()
+        assertIs<RealtimeConnectionState.Failed>(repo.connectionState.value)
+    }
+
+    @Test
+    fun duringGame_keepsRetryingBeyondMaxAttempts() = runTest {
+        val repo = repository()
+        repo.setPersistentRetry(true)
+        repo.connect()
+        advanceTimeBy(600_000)
+        runCurrent()
+        val state = repo.connectionState.value
+        assertIs<RealtimeConnectionState.Reconnecting>(state)
+        assertTrue(state.attempt > WebSocketRealtimeRepository.MAX_RECONNECT_ATTEMPTS)
     }
 }
 

@@ -1,10 +1,25 @@
 package com.nettwork.policethief.presentation.matchmaking
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import com.nettwork.policethief.presentation.components.Eyebrow
+import com.nettwork.policethief.presentation.components.OutlinedCard16
+import com.nettwork.policethief.presentation.components.RadarCircles
+import com.nettwork.policethief.presentation.components.SegmentedProgress
+import com.nettwork.policethief.presentation.theme.AppColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -205,28 +220,68 @@ fun MatchmakingScreen(
     }
 
     ScreenContainer(Modifier.safeDrawingPadding()) {
-        Spacer(Modifier.height(24.dp))
-        ScreenTitle("매칭 대기")
-        if (viewModel.isMock) MockBadge("MOCK 매칭 — 가상 참가자 3명이 자동 입장합니다")
-        Text("반경 ${GameRules.MATCH_RADIUS_METERS.toInt()}m 안의 참가자를 찾고 있어요.", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(16.dp))
+        Eyebrow("MATCHING")
+        ScreenTitle("주변 플레이어 찾는 중")
+        if (viewModel.isMock) MockBadge("MOCK 매칭 — 가상 참가자 3명이 자동 입장합니다")
+        Text(
+            "반경 ${GameRules.MATCH_RADIUS_METERS.toInt()}m 안에서 ${GameRules.PLAYERS_PER_GAME}명이 모이면 바로 시작해요",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         when (val s = state) {
             MatchmakingUiState.Locating -> LoadingState("현재 위치 확인 중")
             is MatchmakingUiState.Waiting -> {
                 if (s.dropped) NoticeBanner("참가자가 나가 ${s.count}/${GameRules.PLAYERS_PER_GAME}명이에요. 남은 시간 동안 다시 찾습니다.")
-                Text("매칭 중 · ${s.count}/${GameRules.PLAYERS_PER_GAME}명", style = MaterialTheme.typography.headlineMedium)
-                LinearProgressIndicator(
-                    progress = { s.count / GameRules.PLAYERS_PER_GAME.toFloat() },
-                    modifier = Modifier.fillMaxWidth().height(10.dp).semantics {
-                        contentDescription = "${GameRules.PLAYERS_PER_GAME}명 중 ${s.count}명 모임"
-                    },
-                )
+                // 레이더: 동심원 + 부채꼴 + 가운데 내 위치 점. 움직임 없이 그려 모션 줄이기 설정과 충돌하지 않는다.
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxHeight().aspectRatio(1f).clearAndSetSemantics { contentDescription = "주변 반경 ${GameRules.MATCH_RADIUS_METERS.toInt()}미터를 찾는 중" }) {
+                        RadarCircles(Modifier.fillMaxSize(), rings = 3)
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawArc(
+                                AppColors.Police.copy(alpha = 0.22f),
+                                startAngle = -60f, sweepAngle = 60f, useCenter = true,
+                            )
+                            drawCircle(AppColors.Police, radius = 7.dp.toPx())
+                            drawCircle(AppColors.Police.copy(alpha = 0.3f), radius = 14.dp.toPx())
+                        }
+                        Text(
+                            "${GameRules.MATCH_RADIUS_METERS.toInt()}m",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                        )
+                    }
+                }
                 Text(
-                    "경과 ${formatRemaining(s.elapsedMillis)} · 남은 시간 ${formatRemaining(s.remainingMillis)} (최대 ${GameRules.MATCH_TIMEOUT_MILLIS / 60_000}분)",
-                    style = MaterialTheme.typography.bodyMedium,
+                    "매칭 전에는 다른 사람의 위치를 표시하지 않아요",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(24.dp))
+                OutlinedCard16 {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("${s.count}", style = MaterialTheme.typography.displayMedium, color = AppColors.PoliceText)
+                        Text(
+                            " / ${GameRules.PLAYERS_PER_GAME}명",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(bottom = 6.dp).weight(1f),
+                        )
+                        Text(
+                            "대기 ${formatRemaining(s.elapsedMillis)} · 최대 ${GameRules.MATCH_TIMEOUT_MILLIS / 60_000}분",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    SegmentedProgress(
+                        filled = s.count, segments = GameRules.PLAYERS_PER_GAME, color = AppColors.Police,
+                        modifier = Modifier.semantics { contentDescription = "${GameRules.PLAYERS_PER_GAME}명 중 ${s.count}명 모임" },
+                    )
+                }
                 SecondaryActionButton("매칭 취소", { showCancelDialog = true }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
             }
             MatchmakingUiState.TimedOut -> {
                 EmptyState(message = "10분 내 참가자를 찾지 못했어요.", actionLabel = "다시 찾기", onAction = viewModel::start)

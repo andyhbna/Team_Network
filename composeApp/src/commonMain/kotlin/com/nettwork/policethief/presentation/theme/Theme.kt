@@ -31,6 +31,16 @@ object AppColors {
     val OnAccent = Color(0xFFFFFFFF)
     val OnThief = Color(0xFF1A0F05)
     val Mock = Color(0xFFC084FC)
+
+    // 시안의 보조 색: 테두리, 칩·카드 배경(상태색을 어둡게 깐 값)
+    val Outline = Color(0xFF2B3850)
+    val Border = Color(0xFF263247)
+    val PoliceContainer = Color(0xFF12234A)
+    val ThiefContainer = Color(0xFF3A210C)
+    val SuccessContainer = Color(0xFF14301F)
+    val JailContainer = Color(0xFF3B2A06)
+    val JailCard = Color(0xFF2A2205)
+    val Scrim = Color(0xDB0A0E16)
 }
 
 /** 보고서의 여백·터치 영역 규격. */

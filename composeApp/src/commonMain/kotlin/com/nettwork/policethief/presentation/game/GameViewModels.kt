@@ -9,6 +9,8 @@ import com.nettwork.policethief.domain.model.AppResult
 import com.nettwork.policethief.domain.model.Game
 import com.nettwork.policethief.domain.model.GamePlayer
 import com.nettwork.policethief.domain.model.PlayerLocation
+import com.nettwork.policethief.domain.model.RealtimeConnectionState
+import com.nettwork.policethief.domain.repository.RealtimeRepository
 import com.nettwork.policethief.domain.repository.AuthRepository
 import com.nettwork.policethief.domain.repository.GameRepository
 import com.nettwork.policethief.domain.repository.GameSessionRepository
@@ -21,6 +23,7 @@ import com.nettwork.policethief.shared.model.GameEndReason
 import com.nettwork.policethief.shared.model.GameEventType
 import com.nettwork.policethief.shared.model.GameResult
 import com.nettwork.policethief.shared.model.GameStatus
+import com.nettwork.policethief.shared.model.PlayerRole
 import com.nettwork.policethief.shared.model.PlayerStatus
 import com.nettwork.policethief.shared.rules.GameRules
 import kotlinx.coroutines.channels.Channel
@@ -34,6 +37,19 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** 이 시간 이상 연결 문제가 이어질 때만 경고한다(경기 진입 직후의 연결 과정이나 순간적인 끊김은 무시). */
+const val CONNECTION_WARNING_DEBOUNCE_MILLIS = 3_000L
+
+/**
+ * 연결 끊김 경고에 표시할 "무효 처리까지 남은 시간". 경고를 띄우지 않을 때는 null.
+ * 서버의 재접속 유예 시간([GameRules.RECONNECT_GRACE_MILLIS])을 단말이 처음 끊김을 감지한 시각부터 센다.
+ */
+fun connectionGraceRemainingMillis(lostSinceEpochMillis: Long?, nowEpochMillis: Long): Long? {
+    val lostFor = nowEpochMillis - (lostSinceEpochMillis ?: return null)
+    if (lostFor < CONNECTION_WARNING_DEBOUNCE_MILLIS) return null
+    return (GameRules.RECONNECT_GRACE_MILLIS - lostFor).coerceAtLeast(0)
+}
 
 /** 경기 지도 상태(보고서 4.3: 기본·로딩·비어 있음·오류·부분·연결 끊김). */
 data class GameMapUiState(
@@ -55,7 +71,15 @@ data class GameMapUiState(
     val nowEpochMillis: Long = 0,
     /** 단말 시계 기준 현재 시각(수신 지연 계산용). */
     val deviceNowEpochMillis: Long = 0,
+    /** 실시간 연결 끊김·동기화 실패를 단말이 처음 감지한 시각(단말 시계 기준). */
+    val connectionLostSinceEpochMillis: Long? = null,
+    /** 실시간 연결을 몇 번째로 다시 시도하는 중인지. 재시도 대기 상태가 아니면 null. */
+    val reconnectAttempt: Int? = null,
 ) {
+    /** 연결 끊김 경고가 보일 때 경기가 무효가 되기까지 남은 시간. 경고가 없으면 null. */
+    val connectionWarningRemainingMillis: Long?
+        get() = if (game?.isEnded == true) null else connectionGraceRemainingMillis(connectionLostSinceEpochMillis, deviceNowEpochMillis)
+
     val remainingMillis: Long get() = ((game?.endsAtEpochMillis ?: nowEpochMillis) - nowEpochMillis).coerceAtLeast(0)
 
     /** 30초 이상 위치를 받지 못하면 지연 경고(보고서 NFR-A02). */
@@ -101,6 +125,7 @@ class GameMapViewModel(
     private val auth: AuthRepository,
     private val clock: EpochClock,
     private val preferences: UserPreferencesRepository,
+    private val realtime: RealtimeRepository,
     val mockController: MockGameController?,
 ) : ViewModel() {
     private val state = MutableStateFlow(GameMapUiState(nowEpochMillis = clock.nowMillis(), deviceNowEpochMillis = SystemEpochClock.nowMillis()))
@@ -116,6 +141,11 @@ class GameMapViewModel(
         session.start(gameId)
         viewModelScope.launch {
             session.state.filterNotNull().collect { s -> if (s.gameId == gameId) apply(s) }
+        }
+        viewModelScope.launch {
+            realtime.connectionState.collect { connection ->
+                state.update { it.copy(reconnectAttempt = (connection as? RealtimeConnectionState.Reconnecting)?.attempt) }
+            }
         }
         viewModelScope.launch {
             while (isActive) {
@@ -141,6 +171,7 @@ class GameMapViewModel(
                 myLocationError = s.myLocationError,
                 sendError = s.sendError,
                 lastSentAtEpochMillis = s.lastSentAtEpochMillis,
+                connectionLostSinceEpochMillis = s.connectionLostSinceEpochMillis,
             )
         }
         val game = snapshot?.game ?: return
@@ -269,11 +300,19 @@ data class PowerSaveUiState(
     val capturedCount: Int = 0,
     val nextShrinkAtEpochMillis: Long? = null,
     val myStatus: PlayerStatus? = null,
+    val myRole: PlayerRole? = null,
     /** 서버와 마지막으로 동기화한 시각(단말 시계). */
     val syncedAtEpochMillis: Long? = null,
     val syncError: String? = null,
     val gameEnded: Boolean = false,
-)
+    /** 끊김 감지 시각과 같은 단말 시계 기준 현재 시각(서버 시계와 섞지 않는다). */
+    val deviceNowEpochMillis: Long = 0,
+    val connectionLostSinceEpochMillis: Long? = null,
+) {
+    /** 연결 끊김 경고가 보일 때 경기가 무효가 되기까지 남은 시간. 경고가 없으면 null. */
+    val connectionWarningRemainingMillis: Long?
+        get() = if (gameEnded) null else connectionGraceRemainingMillis(connectionLostSinceEpochMillis, deviceNowEpochMillis)
+}
 
 /**
  * 절전 모드(지시서 21장): 지도를 그리지 않는 검은 화면에 남은 시간·체포 현황·다음 축소·연결 상태만 5초마다 갱신한다.
@@ -300,18 +339,21 @@ class PowerSaveViewModel(
                     it.copy(
                         endsAtEpochMillis = game?.endsAtEpochMillis ?: it.endsAtEpochMillis,
                         nowEpochMillis = clock.nowMillis(),
+                        deviceNowEpochMillis = SystemEpochClock.nowMillis(),
                         lastSentAtEpochMillis = s?.lastSentAtEpochMillis,
                         backgroundRunning = background.isRunning.value,
                         capturedCount = game?.capturedThiefCount ?: it.capturedCount,
                         nextShrinkAtEpochMillis = game?.nextZoneShrink?.scheduledAtEpochMillis,
                         myStatus = game?.players?.firstOrNull { p -> p.userId == auth.currentUser.value?.userId }?.status,
+                        myRole = game?.players?.firstOrNull { p -> p.userId == auth.currentUser.value?.userId }?.role ?: it.myRole,
                         syncedAtEpochMillis = s?.syncedAtEpochMillis,
                         syncError = s?.syncError,
                         gameEnded = game?.isEnded == true,
+                        connectionLostSinceEpochMillis = s?.connectionLostSinceEpochMillis,
                     )
                 }
-                // 절전 화면은 초 단위 갱신이 필요 없으므로 5초마다만 다시 그린다.
-                delay(5_000)
+                // 절전 화면은 초 단위 갱신이 필요 없으므로 5초마다만 다시 그린다. 연결 끊김 카운트다운이 보일 때만 1초마다.
+                delay(if (s?.connectionLostSinceEpochMillis != null) 1_000 else 5_000)
             }
         }
     }

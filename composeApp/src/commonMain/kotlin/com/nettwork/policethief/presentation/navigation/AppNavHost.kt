@@ -33,6 +33,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             LaunchScreen(
                 onLoggedIn = { navController.navigate(HomeRoute) { popUpTo(LaunchRoute) { inclusive = true } } },
                 onNeedLogin = { navController.navigate(LoginRoute) { popUpTo(LaunchRoute) { inclusive = true } } },
+                onOpenSettings = { navController.navigate(SettingsRoute) },
             )
         }
         composable<LoginRoute> {
@@ -41,6 +42,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                     navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
                     if (needsPermission) navController.navigate(PermissionRoute)
                 },
+                onOpenSettings = { navController.navigate(SettingsRoute) },
             )
         }
         composable<PermissionRoute> {
@@ -106,6 +108,8 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             GameResultScreen(
                 gameId = entry.toRoute<GameResultRoute>().gameId,
                 onGoHome = { navController.navigate(HomeRoute) { popUpTo(HomeRoute) { inclusive = true } } },
+                // 홈을 바닥에 두고 매칭 대기로: 매칭을 취소하면 홈으로 돌아온다.
+                onRematch = { navController.navigate(MatchmakingRoute) { popUpTo(HomeRoute) } },
             )
         }
         composable<SettingsRoute> {

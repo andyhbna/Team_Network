@@ -134,18 +134,18 @@ fun commonModule(config: AppConfig): Module = module {
     factory { ShareCurrentLocationUseCase(get()) }
 
     // ---- ViewModel ----
-    viewModel { LaunchViewModel(get()) }
+    viewModel { LaunchViewModel(get(), get(), get()) }
     viewModel { LoginViewModel(get(), get()) }
     viewModel { PermissionViewModel(get()) }
-    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { MatchmakingViewModel(get(), get(), get<ServerClock>(), isMock = isMockGame()) }
     viewModel { params -> GameSessionViewModel(params.get(), get(), get(), get(), get<ServerClock>(), isMock = isMockGame()) }
-    viewModel { params -> GameMapViewModel(params.get(), get(), get(), get(), get<ServerClock>(), get(), mockControllerOrNull()) }
+    viewModel { params -> GameMapViewModel(params.get(), get(), get(), get(), get<ServerClock>(), get(), get(), mockControllerOrNull()) }
     viewModel { params -> EscortViewModel(params.get(), get(), get(), mockControllerOrNull()) }
     viewModel { params -> PowerSaveViewModel(params.get(), get(), get(), get(), get<ServerClock>()) }
     viewModel { params -> QrScanViewModel(params.get(), get(), get(), get(), get(), get(), mockControllerOrNull()) }
     viewModel { params -> MyQrViewModel(params.get(), get(), get(), get(), isMock = isMockGame()) }
-    viewModel { params -> GameResultViewModel(params.get(), get(), get(), isMock = isMockGame()) }
+    viewModel { params -> GameResultViewModel(params.get(), get(), get(), get(), isMock = isMockGame()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), mockControllerOrNull(), get(), get(), get(), get(), get()) }
 }
 

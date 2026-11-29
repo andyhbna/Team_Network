@@ -3,7 +3,8 @@ package com.nettwork.policethief.android
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -130,6 +131,13 @@ class LoginToHomeFlowTest {
     fun tearDown() = stopKoin()
 
     @Test
+    fun nicknameField_hasAccessibleLabel() {
+        compose.setContent { App() }
+        compose.waitUntilAtLeastOneExists(hasTestTag("nicknameField"), 5_000)
+        compose.onNode(hasTestTag("nicknameField") and hasContentDescription("닉네임")).assertExists()
+    }
+
+    @Test
     fun guestLogin_thenPermission_thenHomeShowsUserLocationAndMap() {
         compose.setContent { App() }
 
@@ -144,11 +152,12 @@ class LoginToHomeFlowTest {
         compose.onNodeWithText("상태 다시 확인").performScrollTo().performClick()
         compose.onNodeWithText("확인").performScrollTo().performClick()
 
-        // 3) 홈: 서버에서 받은 닉네임, 서버 상태, 현재 위치, 지도
-        compose.waitUntilAtLeastOneExists(hasText("테스터 님"), 5_000)
-        compose.waitUntilAtLeastOneExists(hasTestTag("currentLocationText"), 5_000)
-        compose.onNodeWithTag("currentLocationText").assert(hasText("위도 37.56650, 경도 126.97800"))
-        compose.waitUntilAtLeastOneExists(hasText("REST 정상", substring = true), 5_000)
+        // 3) 홈: 서버에서 받은 닉네임, 매칭 준비 상태(서버·위치·권한), 지도. 좌표·REST 같은 개발 정보는 홈에 없다.
+        compose.waitUntilAtLeastOneExists(hasText("테스터"), 5_000)
+        compose.waitUntilAtLeastOneExists(hasText("서버 연결됨"), 5_000)
+        compose.waitUntilAtLeastOneExists(hasText("위치 확인됨 · 정확도 ±7m"), 5_000)
         compose.onNodeWithTag("homeMap").assertExists()
+        compose.onNodeWithTag("startMatchmaking").assertIsEnabled()
+        compose.onNodeWithTag("currentLocationText").assertDoesNotExist()
     }
 }

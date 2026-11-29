@@ -1,6 +1,23 @@
 package com.nettwork.policethief.presentation.qr
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.nettwork.policethief.presentation.components.OutlinedCard16
+import com.nettwork.policethief.presentation.components.PrimaryActionButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,6 +56,7 @@ import com.nettwork.policethief.platform.PermissionState
 import com.nettwork.policethief.platform.QrCodeImage
 import com.nettwork.policethief.platform.QrScannerView
 import com.nettwork.policethief.shared.model.GameResult
+import com.nettwork.policethief.shared.rules.GameRules
 import com.nettwork.policethief.shared.model.ScanRejectReason
 import kotlinx.coroutines.flow.filterNotNull
 import com.nettwork.policethief.platform.rememberPermissionRequester
@@ -71,7 +89,7 @@ import org.koin.core.parameter.parametersOf
 sealed interface ScanPhase {
     data object Ready : ScanPhase
     data object Verifying : ScanPhase
-    data class Accepted(val message: String) : ScanPhase
+    data class Accepted(val message: String, val title: String = "", val targetNickname: String? = null) : ScanPhase
     data class Rejected(val message: String) : ScanPhase
 
     /** 부분: 인식 후 통신 실패. 서버 판정 대기·미확정. */
@@ -139,7 +157,13 @@ class QrScanViewModel(
             state.update { s ->
                 when (result) {
                     is AppResult.Success -> when {
-                        result.value.accepted -> s.copy(phase = ScanPhase.Accepted(acceptMessage(isPolice, result.value)))
+                        result.value.accepted -> s.copy(
+                            phase = ScanPhase.Accepted(
+                                message = acceptMessage(isPolice, result.value),
+                                title = if (isPolice) "체포 성공!" else "구출 성공!",
+                                targetNickname = result.value.targetNickname,
+                            ),
+                        )
                         result.value.rejectReason == ScanRejectReason.ESCORT_LIMIT -> s.copy(phase = ScanPhase.Ready, showEscortLimitDialog = true)
                         else -> s.copy(phase = ScanPhase.Rejected(rejectMessage(result.value.rejectReason)))
                     }
@@ -169,7 +193,10 @@ class QrScanViewModel(
         val name = result.targetNickname ?: "대상"
         return when {
             isPolice && result.gameResult == GameResult.POLICE_WIN -> "$name 체포! 도둑 2명을 모두 잡아 경찰이 승리했습니다."
-            isPolice -> "$name 체포 확정! 감옥(구역 중심)으로 함께 이동하세요."
+            isPolice -> {
+                val jail = session.state.value?.snapshot?.game?.jailRadiusMeters ?: GameRules.JAIL_RADIUS_METERS
+                "감옥(구역 중심 반경 ${jail.toInt()}m 안)까지 함께 이동하세요. 호송은 자동으로 시작됩니다."
+            }
             else -> "$name 구출 성공! 동료가 다시 자유로워졌습니다."
         }
     }
@@ -204,14 +231,26 @@ fun QrScanScreen(gameId: String, onClose: () -> Unit) {
         )
     }
     ScreenContainer(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(16.dp))
-        ScreenTitle(state.title)
+        // 상단 바: 닫기 X + 제목. X 는 48dp 터치 영역에 "닫기" 설명을 단다(플래시는 이 앱의 플랫폼 훅이 없어 두지 않는다).
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "닫기" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(18.dp)) {
+                    drawLine(AppColors.TextPrimary, Offset(0f, 0f), Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round)
+                    drawLine(AppColors.TextPrimary, Offset(size.width, 0f), Offset(0f, size.height), 2.dp.toPx(), StrokeCap.Round)
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+            ScreenTitle(state.title)
+        }
         if (viewModel.mockController != null) MockBadge("MOCK 판정 — 실제 서버 검증 아님")
         state.loadError?.let { ErrorState(it, primaryLabel = "닫기", onPrimary = onClose) }
 
-        // 카메라 미리보기 영역
+        // 카메라 미리보기 영역 + 초록 모서리 괄호 프레임
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).background(AppColors.Surface, RoundedCornerShape(16.dp)),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(AppColors.Surface),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -219,14 +258,49 @@ fun QrScanScreen(gameId: String, onClose: () -> Unit) {
                 state.cameraPermission == PermissionState.GRANTED -> QrScannerView(onScanned = viewModel::onScanned, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
                 else -> EmptyState(message = "QR 스캔에는 카메라 권한이 필요합니다.", actionLabel = "카메라 권한 요청", onAction = requestCamera)
             }
+            Canvas(Modifier.fillMaxSize().padding(28.dp).clearAndSetSemantics { }) {
+                val len = size.minDimension * 0.18f
+                val stroke = 4.dp.toPx()
+                fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+                    drawLine(AppColors.Success, Offset(x, y), Offset(x + dx * len, y), stroke, StrokeCap.Round)
+                    drawLine(AppColors.Success, Offset(x, y), Offset(x, y + dy * len), stroke, StrokeCap.Round)
+                }
+                corner(0f, 0f, 1f, 1f); corner(size.width, 0f, -1f, 1f)
+                corner(0f, size.height, 1f, -1f); corner(size.width, size.height, -1f, -1f)
+            }
         }
 
         when (val phase = state.phase) {
-            ScanPhase.Ready -> Text("QR 을 화면 중앙에 맞춰 주세요.", style = MaterialTheme.typography.bodyLarge)
+            ScanPhase.Ready -> Text(
+                if (state.isPolice) "도둑의 화면에 뜬 QR을 프레임 안에 맞춰주세요" else "수감된 동료의 화면에 뜬 QR을 프레임 안에 맞춰주세요",
+                style = MaterialTheme.typography.bodyLarge,
+                color = AppColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
             ScanPhase.Verifying -> LoadingState("서버에서 확인 중")
             is ScanPhase.Accepted -> {
-                NoticeBanner(phase.message, color = AppColors.Success)
-                SecondaryActionButton("지도로 돌아가기", onClose, Modifier.fillMaxWidth())
+                OutlinedCard16(containerColor = AppColors.SuccessContainer, borderColor = AppColors.Success, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(28.dp).clearAndSetSemantics { }) {
+                            drawCircle(AppColors.Success)
+                            val p = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(size.width * 0.28f, size.height * 0.52f)
+                                lineTo(size.width * 0.44f, size.height * 0.68f)
+                                lineTo(size.width * 0.74f, size.height * 0.34f)
+                            }
+                            drawPath(p, AppColors.Background, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(phase.title.ifEmpty { "처리 완료" }, style = MaterialTheme.typography.titleMedium, color = AppColors.Success)
+                    }
+                    phase.targetNickname?.let { Text("$it · 서버 확인 완료", style = MaterialTheme.typography.bodyLarge) }
+                    Text(phase.message, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextSecondary)
+                }
+                PrimaryActionButton(
+                    "지도로 돌아가기", onClose,
+                    containerColor = AppColors.Success, contentColor = AppColors.Background,
+                )
             }
             is ScanPhase.Rejected -> ErrorState(phase.message, primaryLabel = "다시 스캔", onPrimary = viewModel::resetScan)
             is ScanPhase.Unconfirmed -> {
@@ -242,7 +316,6 @@ fun QrScanScreen(gameId: String, onClose: () -> Unit) {
                 tokens.forEach { (label, token) -> SecondaryActionButton("스캔: $label", { viewModel.onScanned(token) }, Modifier.fillMaxWidth()) }
             }
         }
-        SecondaryActionButton("닫기", onClose, Modifier.fillMaxWidth())
         Spacer(Modifier.height(16.dp))
     }
 }

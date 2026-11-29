@@ -5,6 +5,7 @@ import com.nettwork.policethief.domain.model.AppResult
 import com.nettwork.policethief.domain.model.GameEvent
 import com.nettwork.policethief.domain.model.GameSnapshot
 import com.nettwork.policethief.domain.model.PlayerLocation
+import com.nettwork.policethief.domain.model.RealtimeConnectionState
 import com.nettwork.policethief.domain.model.RealtimeEvent
 import com.nettwork.policethief.domain.repository.AuthRepository
 import com.nettwork.policethief.domain.repository.GameNotice
@@ -77,9 +78,11 @@ class GameSessionRepositoryImpl(
         sessionState.value = GameSessionState(gameId)
         seenEventIds.clear()
         initialLoadDone = false
+        realtime.setPersistentRetry(true)
         realtime.connect()
         job = scope.launch {
             launch { realtime.events.collect { handle(gameId, it) } }
+            launch { realtime.connectionState.collect { updateConnectionLoss() } }
             launch {
                 while (isActive) {
                     refresh()
@@ -94,7 +97,21 @@ class GameSessionRepositoryImpl(
     override fun stop() {
         job?.cancel()
         job = null
+        realtime.setPersistentRetry(false)
         sessionState.value = null
+    }
+
+    /** 실시간 연결이 끊겼거나 동기화가 실패했으면 최초 감지 시각을 기록하고, 정상이면 지운다. */
+    private fun updateConnectionLoss() {
+        val connection = realtime.connectionState.value
+        val connectionLost = connection is RealtimeConnectionState.Reconnecting ||
+            connection is RealtimeConnectionState.Failed ||
+            connection is RealtimeConnectionState.Disconnected
+        sessionState.update { current ->
+            current ?: return@update null
+            val lost = connectionLost || current.syncError != null
+            current.copy(connectionLostSinceEpochMillis = if (lost) current.connectionLostSinceEpochMillis ?: clock.nowMillis() else null)
+        }
     }
 
     override suspend fun refresh() {
@@ -104,6 +121,7 @@ class GameSessionRepositoryImpl(
                 is AppResult.Success -> applySnapshot(gameId, result.value)
                 is AppResult.Failure -> sessionState.update { it?.takeIf { s -> s.gameId == gameId }?.copy(syncError = result.error.userMessage) ?: it }
             }
+            updateConnectionLoss()
         }
     }
 
@@ -127,7 +145,11 @@ class GameSessionRepositoryImpl(
                 )
             }
         }
-        if (incoming.game.isEnded) background.stop()
+        if (incoming.game.isEnded) {
+            background.stop()
+            // 경기가 끝나면 결과 조회 성공 여부와 무관하게 경기 밖 재연결 정책으로 돌아간다.
+            realtime.setPersistentRetry(false)
+        }
     }
 
     private suspend fun handle(gameId: String, event: RealtimeEvent) {

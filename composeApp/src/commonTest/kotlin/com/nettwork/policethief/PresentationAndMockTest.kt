@@ -10,6 +10,12 @@ import com.nettwork.policethief.domain.repository.SessionRestoreResult
 import com.nettwork.policethief.domain.usecase.GuestLoginUseCase
 import com.nettwork.policethief.platform.AppPermission
 import com.nettwork.policethief.platform.PermissionState
+import com.nettwork.policethief.config.AppConfig
+import com.nettwork.policethief.domain.repository.ServerAddressProvider
+import com.nettwork.policethief.domain.usecase.RestoreSessionUseCase
+import com.nettwork.policethief.presentation.login.LaunchEvent
+import com.nettwork.policethief.presentation.login.LaunchUiState
+import com.nettwork.policethief.presentation.login.LaunchViewModel
 import com.nettwork.policethief.presentation.login.LoginEvent
 import com.nettwork.policethief.presentation.login.LoginViewModel
 import com.nettwork.policethief.shared.model.GameResult
@@ -53,10 +59,67 @@ private class FakeAuthRepository : AuthRepository {
         lastNickname = nickname
         return nextLogin.await().also { if (it is AppResult.Success) user.value = it.value }
     }
-    override suspend fun restoreSession(): AppResult<SessionRestoreResult> = AppResult.Success(SessionRestoreResult.NoSession)
+    var restoreResult: AppResult<SessionRestoreResult> = AppResult.Success(SessionRestoreResult.NoSession)
+    override suspend fun restoreSession(): AppResult<SessionRestoreResult> = restoreResult
     override suspend fun refreshMe(): AppResult<User> = AppResult.Failure(AppError.Unauthorized)
     override suspend fun logout() {
         user.value = null
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LaunchViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val auth = FakeAuthRepository().apply { restoreResult = AppResult.Failure(AppError.Network("timeout")) }
+    private var url = "http://dead.example"
+    private val urls = object : ServerAddressProvider {
+        override fun baseUrl() = url
+    }
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun viewModel(dev: Boolean) =
+        LaunchViewModel(RestoreSessionUseCase(auth), urls, AppConfig("http://default", dev, "1.0", "test"))
+
+    @Test
+    fun unreachableServer_devBuild_showsReachabilityAndCurrentUrl_andRetryUsesNewUrl() = runTest(dispatcher) {
+        val vm = viewModel(dev = true)
+        advanceUntilIdle()
+        val failed = assertIs<LaunchUiState.Failed>(vm.uiState.value)
+        assertTrue("서버에 연결하지 못했습니다" in failed.message)
+        assertEquals("http://dead.example", failed.serverUrl)
+
+        // 설정에서 서버 주소를 바꾼 뒤 돌아와 재시도하면 새 주소가 안내된다.
+        url = "http://alive.example"
+        vm.restore()
+        advanceUntilIdle()
+        assertEquals("http://alive.example", assertIs<LaunchUiState.Failed>(vm.uiState.value).serverUrl)
+    }
+
+    @Test
+    fun pendingNavigation_persistsUntilAcknowledged() = runTest(dispatcher) {
+        auth.restoreResult = AppResult.Success(SessionRestoreResult.NoSession)
+        val vm = viewModel(dev = true)
+        advanceUntilIdle()
+        // 화면이 멈춰 있어도(설정 화면 위) 이동은 남아 있고, 다시 구독해도 그대로 보인다.
+        assertEquals(LaunchEvent.GoLogin, vm.pendingNavigation.value)
+        assertEquals(LaunchEvent.GoLogin, vm.pendingNavigation.value)
+        vm.onNavigationHandled()
+        assertEquals(null, vm.pendingNavigation.value)
+    }
+
+    @Test
+    fun unreachableServer_releaseBuild_hidesServerUrl() = runTest(dispatcher) {
+        val vm = viewModel(dev = false)
+        advanceUntilIdle()
+        val failed = assertIs<LaunchUiState.Failed>(vm.uiState.value)
+        assertTrue("서버에 연결하지 못했습니다" in failed.message)
+        assertNull(failed.serverUrl)
+        assertFalse("dead.example" in failed.message)
     }
 }
 
@@ -105,7 +168,7 @@ class LoginViewModelTest {
         advanceUntilIdle()
         assertEquals("경찰왕", auth.lastNickname)
         assertFalse(vm.uiState.value.isSubmitting)
-        assertEquals(LoginEvent.LoggedIn(needsPermission = true), vm.events.first())
+        assertEquals(LoginEvent.LoggedIn(needsPermission = true), vm.pendingNavigation.value)
     }
 
     @Test
