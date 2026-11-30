@@ -152,15 +152,9 @@ fun SchematicMap(state: GameMapState, modifier: Modifier = Modifier) {
             val caption = marker.lastKnownCaption ?: return@forEach
             val text = textMeasurer.measure(caption, TextStyle(fontSize = 12.sp, textAlign = TextAlign.Center))
             val point = toOffset(marker.position)
-            val padding = 3.dp.toPx()
             val left = point.x - text.size.width / 2f
-            val top = point.y + 14f + padding
-            drawRect(
-                Color.White,
-                topLeft = Offset(left - padding, top),
-                size = Size(text.size.width + padding * 2, text.size.height + padding * 2),
-            )
-            drawText(text, color = Color.Black, topLeft = Offset(left, top + padding))
+            val top = point.y + 14f + 3.dp.toPx()
+            drawText(text, color = AppColors.TextPrimary, topLeft = Offset(left, top))
         }
     }
 }
