@@ -94,7 +94,7 @@ actual fun PlatformMapView(state: GameMapState, modifier: Modifier, onMapError: 
         circle(state.jail, state.jailRadiusMeters ?: 10.0, 0x58FACC15, 0xFFB77900.toInt(), 3)
         state.jail?.let { pin(it, "감옥", 0xFFB77900.toInt()) }
         for (marker in state.markers) {
-            pin(marker.position, marker.label, when (marker.kind) {
+            pin(marker.position, marker.lastKnownCaption ?: marker.label, when (marker.kind) {
                 MarkerKind.ME -> 0xFF202124.toInt()
                 MarkerKind.POLICE -> 0xFF2563EB.toInt()
                 MarkerKind.THIEF -> 0xFFE85D04.toInt()

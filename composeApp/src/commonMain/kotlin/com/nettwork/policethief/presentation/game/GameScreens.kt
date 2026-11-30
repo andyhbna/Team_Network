@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +116,8 @@ fun GameMapScreen(
     }
 
     val role = state.me?.role ?: expectedRole
-    val connectionLost = state.connectionWarningRemainingMillis != null
+    val connectionWarningRemainingMillis = state.connectionWarningRemainingMillis
+    val connectionLost = connectionWarningRemainingMillis != null
 
     // 끊김에서 돌아온 직후 3초 동안만 초록 안내를 보여 준다.
     var showReconnected by remember { mutableStateOf(false) }
@@ -141,50 +141,49 @@ fun GameMapScreen(
             state.isLoading -> LoadingState("경기 정보를 불러오는 중")
             state.loadError != null && state.game == null -> ErrorState(state.loadError!!, onPrimary = viewModel::refresh)
             else -> {
-                // 지도 영역: 칩·알림 한 칸·지도. 연결이 끊기면 이 영역 전체를 덮는다.
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MyStatusArea(state, role)
-                        // 도둑은 미션 배너가 따로 있으므로 같은 내용의 알림은 알림 칸에서 뺀다.
-                        val alerts = state.alerts(role, showReconnected).filterNot { role == PlayerRole.THIEF && it.message.startsWith("미션") }
+                // 연결 경고를 지도 위의 별도 줄에 두어 지도 터치를 가로채지 않는다.
+                Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MyStatusArea(state, role)
+                    if (connectionWarningRemainingMillis != null) {
+                        ConnectionLostBanner(connectionWarningRemainingMillis, state.reconnectAttempt)
+                    } else {
+                        // 도둑에게는 미션 배너가 따로 표시된다.
+                        val alerts = state.alerts(role, showReconnected)
+                            .filterNot { role == PlayerRole.THIEF && it.message.startsWith("미션") }
                         alerts.firstOrNull()?.let { top ->
                             AlertSlot(top.message, top.color, extraCount = alerts.size - 1, modifier = Modifier.testTag("alertSlot"))
                         }
-                        if (showMockPanel) MockPanel(viewModel, role)
-                        Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp))) {
-                            GameMap(state.toMapState(), Modifier.fillMaxSize().testTag("gameMap"))
-                            // 지도 위 작은 칩: 다음 구역 축소까지 남은 시간 / 동료 수감 안내.
-                            Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                state.game?.nextZoneShrink?.let {
-                                    StatusChip(
-                                        "구역 축소까지 ${formatRemaining(it.scheduledAtEpochMillis - state.nowEpochMillis)}",
-                                        containerColor = AppColors.Background.copy(alpha = 0.85f),
-                                    )
-                                }
-                                val jailedMate = state.game?.players?.firstOrNull {
-                                    role == PlayerRole.THIEF && it.role == PlayerRole.THIEF && it.userId != state.me?.userId && it.status == PlayerStatus.JAILED
-                                }
-                                if (jailedMate != null && state.me?.status == PlayerStatus.ACTIVE) {
-                                    StatusChip(
-                                        "${jailedMate.nickname} 수감 중 · 구출하세요",
-                                        containerColor = AppColors.JailContainer,
-                                        contentColor = AppColors.Jail,
-                                    )
-                                }
+                    }
+                    if (showMockPanel) MockPanel(viewModel, role)
+                    Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp))) {
+                        GameMap(state.toMapState(), Modifier.fillMaxSize().testTag("gameMap"))
+                        // 지도 위 작은 칩: 다음 구역 축소까지 남은 시간 / 동료 수감 안내.
+                        Column(Modifier.align(Alignment.TopStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            state.game?.nextZoneShrink?.let {
+                                StatusChip(
+                                    "구역 축소까지 ${formatRemaining(it.scheduledAtEpochMillis - state.nowEpochMillis)}",
+                                    containerColor = AppColors.Background.copy(alpha = 0.85f),
+                                )
                             }
-                            if (state.others.isEmpty() && state.othersError == null) {
-                                Text(
-                                    "아직 표시할 위치 정보가 없습니다.",
-                                    modifier = Modifier.align(Alignment.Center).background(AppColors.Background.copy(alpha = 0.8f)).padding(8.dp),
+                            val jailedMate = state.game?.players?.firstOrNull {
+                                role == PlayerRole.THIEF && it.role == PlayerRole.THIEF && it.userId != state.me?.userId && it.status == PlayerStatus.JAILED
+                            }
+                            if (jailedMate != null && state.me?.status == PlayerStatus.ACTIVE) {
+                                StatusChip(
+                                    "${jailedMate.nickname} 수감 중 · 구출하세요",
+                                    containerColor = AppColors.JailContainer,
+                                    contentColor = AppColors.Jail,
                                 )
                             }
                         }
-                    }
-                    state.connectionWarningRemainingMillis?.let { remaining ->
-                        ConnectionLostOverlay(remaining, state.reconnectAttempt, Modifier.matchParentSize())
+                        if (state.others.isEmpty() && state.othersError == null) {
+                            Text(
+                                "아직 표시할 위치 정보가 없습니다.",
+                                modifier = Modifier.align(Alignment.Center).background(AppColors.Background.copy(alpha = 0.8f)).padding(8.dp),
+                            )
+                        }
                     }
                 }
-                // 캡션 줄은 덮개 밖에 두어 절전 같은 부가 버튼이 끊김 중에도 눌린다.
                 CaptionRow(
                     state = state,
                     role = role,
@@ -319,39 +318,33 @@ private fun CaptionRow(state: GameMapUiState, role: PlayerRole, mockToggle: Mock
     }
 }
 
-/** 연결이 끊기면 지도 영역을 덮는 전면 경고. 무효 처리까지 남은 시간을 40sp 로 크게 보여 준다. */
+/** 경고와 재접속 시간을 지도 밖에서 보여 주므로 연결이 끊겨도 지도를 조작할 수 있다. */
 @Composable
-private fun ConnectionLostOverlay(remainingMillis: Long, attempt: Int?, modifier: Modifier = Modifier) {
+private fun ConnectionLostBanner(remainingMillis: Long, attempt: Int?) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(AppColors.Scrim)
-            // 아래 지도가 터치를 받지 않게 막는다.
-            .pointerInput(Unit) {}
-            .padding(24.dp)
-            .semantics { liveRegion = LiveRegionMode.Assertive }
-            .testTag("connectionLostOverlay"),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AppColors.Error.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("connectionLostBanner"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("서버와 연결이 끊어졌습니다", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         Text(
-            formatRemaining(remainingMillis),
-            style = MaterialTheme.typography.displayMedium,
+            "서버와 연결이 끊어졌습니다",
             color = AppColors.Error,
-            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+        )
+        val retry = if (attempt != null) "재연결 시도 중 (${attempt}회째)" else "재연결 시도 중"
+        Text(
+            "경기 무효까지 ${formatRemaining(remainingMillis)} · $retry",
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("connectionLostCountdown"),
         )
         Text(
-            "이 시간 안에 다시 연결되지 않으면\n경기가 무효 처리됩니다.",
-            style = MaterialTheme.typography.bodyMedium,
+            "다른 참가자 위치는 마지막 수신 기준입니다.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            if (attempt != null) "재연결 시도 중… (${attempt}회째)" else "재연결 시도 중…",
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -373,10 +366,14 @@ private fun GameMapUiState.toMapState(): GameMapState {
         zoneRadiusMeters = game.currentRadiusMeters,
         jail = center,
         jailRadiusMeters = game.jailRadiusMeters,
-        // 오래된(30초 초과) 좌표는 "현재 위치"로 오해하지 않도록 라벨에 마지막 수신 시각을 붙인다.
+        // 연결이 끊겼거나 좌표가 오래되면 참가자별 마지막 위치 측정 시각을 표시한다.
         markers = listOfNotNull(meMarker) + others.map { location ->
             val marker = location.toMarker(game)
-            if (isStale(location)) marker.copy(label = "${marker.label} (${formatClockTime(location.timestampEpochMillis)} 기준)") else marker
+            if (connectionLostSinceEpochMillis != null || isStale(location)) {
+                marker.copy(lastKnownTimeLabel = "${formatClockTime(location.timestampEpochMillis)} 기준")
+            } else {
+                marker
+            }
         },
         initialZoneRadiusMeters = game.initialRadiusMeters,
         mission = mission?.let { GeoPoint(it.targetLatitude, it.targetLongitude) },
