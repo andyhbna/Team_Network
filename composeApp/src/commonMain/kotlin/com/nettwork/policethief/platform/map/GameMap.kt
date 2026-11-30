@@ -20,7 +20,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nettwork.policethief.presentation.theme.AppColors
 import com.nettwork.policethief.shared.geo.GeoMath
 import com.nettwork.policethief.shared.geo.GeoPoint
@@ -42,7 +47,10 @@ data class MapMarker(
     val position: GeoPoint,
     val label: String,
     val kind: MarkerKind,
-)
+    val lastKnownTimeLabel: String? = null,
+) {
+    val lastKnownCaption: String? get() = lastKnownTimeLabel?.let { "$label\n$it" }
+}
 
 data class GameMapState(
     /** 카메라 중심. null 이면 내 위치 → 기본 좌표 순으로 사용. */
@@ -65,7 +73,8 @@ data class GameMapState(
         if (mission != null) append("미션 구역 표시됨. ")
         markers.groupBy { it.kind }.forEach { (kind, list) ->
             val name = when (kind) { MarkerKind.ME -> "내 위치"; MarkerKind.POLICE -> "경찰"; MarkerKind.THIEF -> "도둑" }
-            append("$name ${list.size}명: ${list.joinToString { it.label }}. ")
+            val labels = list.joinToString { it.lastKnownCaption?.replace('\n', ' ') ?: it.label }
+            append("$name ${list.size}명: $labels. ")
         }
     }
 }
@@ -101,6 +110,7 @@ fun GameMap(state: GameMapState, modifier: Modifier = Modifier) {
 @Composable
 fun SchematicMap(state: GameMapState, modifier: Modifier = Modifier) {
     val center = state.center ?: state.markers.firstOrNull()?.position
+    val textMeasurer = rememberTextMeasurer()
     Canvas(modifier.background(AppColors.Surface)) {
         if (center == null) return@Canvas
         val viewRadiusMeters = (state.initialZoneRadiusMeters ?: state.zoneRadiusMeters ?: 300.0) * 1.15
@@ -137,6 +147,20 @@ fun SchematicMap(state: GameMapState, modifier: Modifier = Modifier) {
             }
             drawCircle(color, radius = 14f, center = toOffset(marker.position))
             drawCircle(AppColors.Background, radius = 14f, center = toOffset(marker.position), style = Stroke(width = 3f))
+        }
+        state.markers.forEach { marker ->
+            val caption = marker.lastKnownCaption ?: return@forEach
+            val text = textMeasurer.measure(caption, TextStyle(fontSize = 12.sp, textAlign = TextAlign.Center))
+            val point = toOffset(marker.position)
+            val padding = 3.dp.toPx()
+            val left = point.x - text.size.width / 2f
+            val top = point.y + 14f + padding
+            drawRect(
+                Color.White,
+                topLeft = Offset(left - padding, top),
+                size = Size(text.size.width + padding * 2, text.size.height + padding * 2),
+            )
+            drawText(text, color = Color.Black, topLeft = Offset(left, top + padding))
         }
     }
 }

@@ -366,10 +366,14 @@ private fun GameMapUiState.toMapState(): GameMapState {
         zoneRadiusMeters = game.currentRadiusMeters,
         jail = center,
         jailRadiusMeters = game.jailRadiusMeters,
-        // 오래된(30초 초과) 좌표는 "현재 위치"로 오해하지 않도록 라벨에 마지막 수신 시각을 붙인다.
+        // 연결이 끊겼거나 좌표가 오래되면 참가자별 마지막 위치 측정 시각을 표시한다.
         markers = listOfNotNull(meMarker) + others.map { location ->
             val marker = location.toMarker(game)
-            if (isStale(location)) marker.copy(label = "${marker.label} (${formatClockTime(location.timestampEpochMillis)} 기준)") else marker
+            if (connectionLostSinceEpochMillis != null || isStale(location)) {
+                marker.copy(lastKnownTimeLabel = "${formatClockTime(location.timestampEpochMillis)} 기준")
+            } else {
+                marker
+            }
         },
         initialZoneRadiusMeters = game.initialRadiusMeters,
         mission = mission?.let { GeoPoint(it.targetLatitude, it.targetLongitude) },
