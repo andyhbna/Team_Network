@@ -49,7 +49,7 @@ data class MapMarker(
     val kind: MarkerKind,
     val lastKnownTimeLabel: String? = null,
 ) {
-    val lastKnownCaption: String? get() = lastKnownTimeLabel?.let { "$label\n$it" }
+    val lastKnownCaption: String? get() = lastKnownTimeLabel?.let { "$label ($it)" }
 }
 
 data class GameMapState(
@@ -73,7 +73,7 @@ data class GameMapState(
         if (mission != null) append("미션 구역 표시됨. ")
         markers.groupBy { it.kind }.forEach { (kind, list) ->
             val name = when (kind) { MarkerKind.ME -> "내 위치"; MarkerKind.POLICE -> "경찰"; MarkerKind.THIEF -> "도둑" }
-            val labels = list.joinToString { it.lastKnownCaption?.replace('\n', ' ') ?: it.label }
+            val labels = list.joinToString { it.lastKnownCaption ?: it.label }
             append("$name ${list.size}명: $labels. ")
         }
     }
