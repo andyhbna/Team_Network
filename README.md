@@ -39,9 +39,24 @@
 | DB | PostgreSQL 16/17 (Docker 선택) 또는 로컬 체험용 H2 |
 | iOS | macOS + Xcode 필요 — **팀 `main` iOS 앱 전체 빌드·실기기 미검증** |
 
-## 기술 스택 (실제 적용)
+## 기술 스택
 
-Kotlin 2.4.10 · Kotlin Multiplatform · Compose Multiplatform 1.11.1 · Material3 · MVVM + Clean Architecture · Coroutines/Flow · Ktor Client/Server 3.5.1 · WebSocket · kotlinx.serialization · Koin 4.2.2 · Multiplatform Settings · Android Keystore / iOS Keychain · 네이버 지도 Android SDK 3.24.1 · Fused Location · CameraX + ZXing · PostgreSQL · Exposed 1.6.1 · Flyway 13.12.2 · HikariCP · JUnit5 / kotlin.test / Ktor Test / Robolectric · Gradle 9.6.1 (Kotlin DSL, Version Catalog) · GitHub Actions. 버전 근거는 [VERSIONS.md](docs/development/VERSIONS.md).
+| 구분 | 핵심 기술 |
+|---|---|
+| 앱 | Kotlin Multiplatform, Compose Multiplatform |
+| 서버·통신 | Kotlin, Ktor, REST API, WebSocket |
+| 데이터베이스 | PostgreSQL |
+| 지도·위치 | 네이버 지도 Android SDK, Fused Location |
+| QR | CameraX, ZXing |
+
+**보조 기술**
+
+- **UI·구조:** Material 3, MVVM과 계층형 구조, Koin, Coroutines·Flow
+- **데이터·저장:** kotlinx.serialization, Multiplatform Settings, Android Keystore, Exposed, Flyway, HikariCP
+- **빌드·테스트:** Gradle, GitHub Actions, JUnit 4·5, Kotlin Test, Ktor Test, Robolectric
+
+*iOS Keychain은 구현 코드가 있으나 실기기 미검증입니다.*  
+라이브러리 버전은 [VERSIONS.md](docs/development/VERSIONS.md)를 참고하세요.
 
 ## 프로젝트 구조
 
