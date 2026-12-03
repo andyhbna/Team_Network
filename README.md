@@ -1,6 +1,11 @@
 # 경찰과 도둑 — 위치 기반 즉시 매칭형 멀티플레이 게임
 
-## 팀원
+## 넷트워크 팀
+
+- 2471407 [전다연](https://github.com/wjsekdus)
+- 2411218 [나현빈](https://github.com/andyhbna)
+- 2271020 [서지우](https://github.com/JiWoo0408)
+- 2271353 [최승호](https://github.com/choeseungho)
 
 ## 프로젝트 소개
 
