@@ -1,21 +1,23 @@
 # AI_GUIDE — AI 작성 코드의 범위와 검토 방법
 
+> 1장과 4장의 검증 결과는 초기 버전 작업 당시 기록이다. 현재 실행 결과는 [테스트 기록](../testing/TEST_REPORT.md)을 참고한다.
+
 ## 1. AI 가 작성한 범위 (v0.1.0)
 
 | 영역 | 내용 | 검증 수준 |
 |---|---|---|
 | 프로젝트 구성 | Gradle(Version Catalog), 모듈 구조, CI, iosApp 설정 | Android/서버 빌드 PASS, iOS 링크 미검증 |
 | shared | DTO, enum, 규칙 상수, 검증기, GeoMath | 단위 테스트 PASS |
-| 서버 | health, 게스트 인증, 사용자 조회, 위치 저장, WebSocket, 미구현 API 501, DB 스키마 | 테스트 + 실서버 호출 PASS |
+| 서버 | health, 게스트 인증, 사용자 조회, 위치 저장, WebSocket, 경기 API 초기 계약, DB 스키마 | 테스트 + 실서버 호출 PASS |
 | 앱 | 전체 화면 UI, ViewModel, Repository, Mock 게임, Android 플랫폼 구현 | 단위·Robolectric·통합 테스트 PASS, 실기기 미검증 |
 | iOS 플랫폼 코드 | Core Location, Keychain, 권한 | klib 컴파일만 PASS, 실행 미검증 |
 | 문서 | docs/ 전체, README, CONTRIBUTING | — |
 
-핵심 게임 로직(매칭 알고리즘, 역할 배정, 체포·수감·구출 판정, 승패, 재접속 유예)은 **의도적으로 구현하지 않았다.** `MockGameBackend` 의 규칙 처리는 화면 확인용 흉내이며 서버 구현의 정답이 아니다.
+초기 버전은 핵심 게임의 계약을 잡는 단계였다. 현재 팀 `main`에서는 매칭, 역할 배정, 체포·수감·구출, 승패와 재접속 유예를 서버가 처리한다. `MockGameBackend` 의 규칙 처리는 화면 확인용 흉내이며 서버 구현의 정답이 아니다.
 
 ## 2. 팀원이 AI 코드를 읽을 때 체크리스트
 
-- [ ] 이 클래스는 어느 계층인가? 의존 방향을 어기지 않는가? (ARCHITECTURE.md 3장)
+- [ ] 이 클래스는 어느 계층인가? 의존 방향을 어기지 않는가? ([아키텍처의 계층 구조](../architecture/ARCHITECTURE.md#2-앱composeapp-계층-구조))
 - [ ] 실패하면 어떤 `AppError` 가 되고 화면에 무엇이 보이는가?
 - [ ] 테스트가 있는가? 없으면 어떤 입력으로 확인할 것인가?
 - [ ] "Mock", "TODO", "미검증" 표시가 실제 상태와 맞는가?

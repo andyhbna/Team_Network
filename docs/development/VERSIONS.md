@@ -24,8 +24,9 @@
 | Android | activity-compose | 1.13.0 | 템플릿 |
 | Android | core-ktx | 1.19.1 | 안정 |
 | Android | play-services-location | 21.4.0 | 안정 (Fused Location) |
-| Android | MapLibre Android SDK | 13.7.1 | 안정(13.x 라인). 메타데이터의 `2026.11.2-globe` 류는 별도 라인이라 미채택 |
-| Android | ZXing core | 3.5.4 | QR 생성 |
+| Android | 네이버 지도 Android SDK | 3.24.1 | 지도·게임 구역·참가자 마커. [Client ID 설정](RUN_GUIDE.md#android) |
+| Android | CameraX | 1.6.2 | QR 스캔 카메라 미리보기와 프레임 분석 |
+| Android | ZXing core | 3.5.4 | QR 생성·인식 |
 | 공통 | Koin | 4.2.2 | 템플릿 |
 | 공통 | Ktor (client/server) | 3.5.1 | 템플릿. 서버도 같은 버전으로 맞춤. 최신 3.6.1 미채택 |
 | 공통 | kotlinx-coroutines | 1.11.0 | 템플릿 |
@@ -48,6 +49,6 @@
 
 - Material3 alpha 사용: 안정판이 나오면 교체.
 - AGP 9.1.1 + compileSdk 37: 첫 빌드 때 SDK Platform 37 이 자동 설치된다(이 PC 에서 정상 동작 확인).
-- iOS: Xcode 버전 요구사항(템플릿 CI 는 Xcode 26.3)은 Mac 확보 후 확인.
+- iOS: 팀 `main` iOS 전체 앱 빌드·실기기 미검증. [수동 빌드 설정](../../.github/workflows/ios-build.yml)과 [실행 가이드](RUN_GUIDE.md#ios-미검증)를 참고한다.
 - GitHub Actions 액션 버전(`checkout@v4`, `setup-java@v4`, `setup-gradle@v4`, `upload-artifact@v4`)은 템플릿·일반 사용 기준이며 실제 GitHub 실행은 아직 하지 않았다.
 - Gradle 경고 "Using a Project object as a dependency notation has been deprecated"(Gradle 10 에서 오류 예정): 공식 템플릿과 같은 `projects.xxx` 표기에서 발생하는 것으로 보이며 현재 빌드에는 영향 없음. Gradle 10 이전에 재확인.

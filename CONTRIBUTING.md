@@ -58,7 +58,7 @@ git switch -c feature/matchmaking-radius-search
 ## 5. 신규 기능 추가 방법
 
 1. **계약**: 필요한 DTO·경로를 `shared` 에 추가(또는 기존 계약 확인) → API.md 갱신.
-2. **서버**: `server/<영역>/` 에 Service 구현(인터페이스가 있으면 구현체 작성) → 필요 시 `V2__….sql` → `ServerDependencies` 에서 `NotImplemented…` 교체 → 서버 테스트.
+2. **서버**: `server/<영역>/` 에 Service 구현(인터페이스가 있으면 구현체 작성) → 스키마 변경 시 다음 번호의 Flyway 마이그레이션(기존 V1·V2는 유지) → 의존성 변경 시 `ServerDependencies` 연결 갱신 → 서버 테스트.
 3. **앱 Data**: `RemoteXxxRepository` 확인/수정, Mapper 추가.
 4. **앱 Presentation**: ViewModel 상태·이벤트, 화면. Mock 과 실제 서버 모두에서 확인.
 5. **문서**: TODO.md 의 해당 항목 상태 갱신, TEST_REPORT.md 에 실행 결과 추가.
@@ -75,5 +75,5 @@ git switch -c feature/matchmaking-radius-search
 
 - `shared` 와 `composeApp/commonMain/{domain,data,di,platform}` 은 **공통 영역**이다. 수정 PR 은 팀 채널에 먼저 알리고 영향받는 담당자를 리뷰어로 지정한다.
 - enum 값 이름 변경·삭제 금지(서버 DB 값과 JSON 이 깨진다). 추가만 허용.
-- `GameRules` 숫자 변경은 팀 합의 후 ARCHITECTURE.md 규칙 표와 함께 수정.
+- `GameRules` 숫자 변경은 팀 합의 후 [GAME_CONFIG.md의 확정 규칙 표](docs/development/GAME_CONFIG.md)와 함께 수정.
 - `libs.versions.toml` 버전 변경은 별도 PR(`chore(deps)`)로, 전체 테스트·Android 빌드 통과 확인 후 병합.

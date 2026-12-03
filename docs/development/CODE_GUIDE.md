@@ -3,7 +3,7 @@
 AI 가 만든 코드를 **어디서부터 어떻게 읽을지** 안내한다. 전체 지도는 [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md), 영역별 분담은 [`TEAM_ANALYSIS_GUIDE.md`](TEAM_ANALYSIS_GUIDE.md) 를 먼저 본다.
 경로는 모두 프로젝트 루트 기준이며 `…/` 는 `com/nettwork/policethief/` 를 줄여 쓴 것이다.
 
-> 실기기·iOS·Cloudflare Tunnel·GitHub Actions 는 검증하지 않았다. 자동 테스트 137개(shared 17, server 75, composeApp 42, androidApp 3)와 실제 서버+PostgreSQL 4인 시나리오(40항목)는 통과했다.
+> 이 가이드는 현재 소스와 테스트 위치를 설명한다. 자동 검증과 iOS 실기기 미검증 범위는 [테스트 기록](../testing/TEST_REPORT.md)를 참고한다.
 
 ## 1. 읽는 순서 추천
 
@@ -93,7 +93,7 @@ mutate { now, outbox -> … }                  (GameEngine.kt 맨 아래)
 | `commonModule`, `initKoin` | `di/AppModules.kt` | Koin 의존성 조립, Mock/실제 교체 |
 | `AppNavHost`, `*Route` | `presentation/navigation/` | 화면 이동. `Routes.kt` 에 경로 정의 |
 | `PoliceThiefApi` | `data/remote/PoliceThiefApi.kt` | 모든 REST 호출(Ktor Client, Bearer 토큰 자동) |
-| `WebSocketRealtimeRepository` | `data/remote/WebSocketRealtimeRepository.kt` | `/ws` 연결·재연결·메시지 해석 |
+| `WebSocketRealtimeRepository` | `data/remote/WebSocketRealtimeRepository.kt` | `/ws` 연결·메시지 수신·자동 재연결. 경기 중에는 재시도 횟수 제한 없음 |
 | `AuthRepositoryImpl` 등 | `data/repository/RepositoryImpls.kt` | 인터페이스 구현(Auth, ServerStatus, Location, Matchmaking, Game, DevTools) |
 | `GameSessionRepositoryImpl`, `GameNotices` | `data/repository/GameSessionRepositoryImpl.kt` | 경기 동기화(스냅샷+이벤트), 위치 전송, 알림 문구 |
 | `DtoMappers` | `data/mapper/DtoMappers.kt` | `shared` DTO → `domain.model` |
@@ -179,10 +179,10 @@ QR 스캔: QrScanViewModel → GameRepository.capture/rescue → RemoteGameRepos
 
 | 위치 | 대상 | 실행 |
 |---|---|---|
-| `shared/src/commonTest/…/RulesTest.kt`, `SerializationContractTest.kt` | 규칙 상수, 거리, 직렬화 계약 (17개) | `.\gradlew.bat :shared:jvmTest` |
-| `server/src/test/kotlin/…/server/` `AuthApiTest`, `LocationApiTest`, `MatchmakingApiTest`, `GameFlowApiTest`, `GameProgressApiTest`, `ConnectionAndRecoveryTest`, `RealtimeAndContractTest`, `PostgresIntegrationTest`, `TestSupport.kt` (75개) | 서버 API·판정·복구(H2 + 임베디드 PostgreSQL) | `.\gradlew.bat :server:test` |
-| `composeApp/src/commonTest/…` `DataLayerTest`, `GameSyncTest`, `PresentationAndMockTest`, `TestFakes.kt` (42개) | 앱 데이터·동기화·ViewModel | `.\gradlew.bat :composeApp:testAndroidHostTest` |
-| `androidApp/src/test/kotlin/…/android/` `LoginToHomeFlowTest`, `ClientServerIntegrationTest` (3개) | Robolectric UI 흐름, 클라이언트–서버 통합 | `.\gradlew.bat :androidApp:testDebugUnitTest` |
+| `shared/src/commonTest/…/RulesTest.kt`, `SerializationContractTest.kt` | 규칙 상수, 거리, 직렬화 계약 | `.\gradlew.bat :shared:jvmTest` |
+| `server/src/test/kotlin/…/server/` `AuthApiTest`, `LocationApiTest`, `MatchmakingApiTest`, `GameFlowApiTest`, `GameProgressApiTest`, `ConnectionAndRecoveryTest`, `RealtimeAndContractTest`, `PostgresIntegrationTest`, `TestSupport.kt` | 서버 API·판정·복구(H2 + 임베디드 PostgreSQL) | `.\gradlew.bat :server:test` |
+| `composeApp/src/commonTest/…` `DataLayerTest`, `GameSyncTest`, `PresentationAndMockTest`, `HomeReadinessTest`, `MapAlertsTest`, `TestFakes.kt` | 앱 데이터·동기화·ViewModel | `.\gradlew.bat :composeApp:testAndroidHostTest` |
+| `androidApp/src/test/kotlin/…/android/` `LoginToHomeFlowTest`, `ClientServerIntegrationTest` | Robolectric UI 흐름, 클라이언트–서버 통합 | `.\gradlew.bat :androidApp:testDebugUnitTest` |
 
 테스트 결과 기록은 [`TEST_REPORT.md`](../testing/TEST_REPORT.md). 서버 판정 테스트는 `TestSupport.kt` 의 가짜 시계로 시간을 앞당긴다.
 

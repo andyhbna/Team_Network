@@ -3,7 +3,7 @@
 이 문서는 **이미 구현된 서버**가 실제로 어떻게 판정하는지를 코드(`server/src/main/kotlin/com/nettwork/policethief/server/`)에서 읽어 정리한 것이다. 코드와 다르면 코드가 기준이다.
 숫자 중 **확정(CONFIRMED)** 은 `shared/.../rules/GameRules.kt` 의 상수이고, **임시(PROVISIONAL)** 는 `game/GameSettings.kt` 의 값(환경 변수로 바꿀 수 있음)이다. 값 목록은 [`GAME_CONFIG.md`](GAME_CONFIG.md), API 는 [`API.md`](../api/API.md).
 
-> 검증 범위: 서버 단위·통합 테스트(75개 통과). 실제 휴대폰 GPS, iOS, 실외 이동으로 검증한 것이 아니다(NOT VERIFIED).
+> 검증 범위: 서버 자동 테스트 계산과 실제 기기 동작은 구분한다. 실행 범위는 [테스트 기록](../testing/TEST_REPORT.md)에 있으며 iOS 실기기 동작은 미검증이다.
 
 ## 0. 용어
 
@@ -219,6 +219,8 @@ stateDiagram-v2
 - 연결 끊김은 기권이 **아니다**. WebSocket 이 실제로 끊기면(`event/RealtimeRoutes.kt` finally) `connectionState=RECONNECTING`, `disconnectedAt` 기록, `PLAYER_DISCONNECTED` 이벤트(전원 공개, `atEpochMillis` = 유예 만료 시각). **READY 중에도 같은 유예**를 적용한다.
 - **3분(확정, `RECONNECT_GRACE_MILLIS`) 안에 `/ws` 에 다시 연결**하면 `CONNECTED` 로 돌아오고 `PLAYER_RECONNECTED`. 못 하면 `LEFT` + `PLAYER_ELIMINATED`(reason=`PLAYER_DISCONNECT_TIMEOUT`) → 경기 무효.
 - 끊김 감지: Ktor 의 ping(15초)/타임아웃(30초)과 TCP 종료.
+- 앱은 WebSocket이 끊기면 1·2·4·8·16초, 이후 최대 30초 간격으로 재시도한다. 경기 중에는 횟수 제한이 없다. 끊김 또는 경기 조회 실패가 3초 이상 이어지면 앱에 경고가 뜬다. 앱의 감지 시각과 서버의 유예 시작 시각은 다를 수 있다.
+- 재연결 전에는 마지막 좌표와 측정 시각을 보면서 지도를 계속 움직이거나 확대할 수 있다. 재연결하면 앱이 서버의 최신 경기 상태를 조회한다.
 - **단일 활성 세션**(`event/ConnectionManager.kt`): 같은 계정이 새로 접속하면 이전 연결은 `session_replaced` 를 받고 닫힌다. 대체로 닫힌 연결은 "끊김"으로 치지 않는다(새 연결이 살아 있으므로).
 - 서버 재시작 직후에는 아직 다시 접속하지 않은 참가자 전원에게 새로 3분 유예가 시작된다.
 

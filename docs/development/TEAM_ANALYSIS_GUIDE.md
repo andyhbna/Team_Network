@@ -5,7 +5,7 @@ AI 가 만든 코드를 4명이 **서로 겹치지 않게** 나눠 읽고, 각�
 
 - 경로의 `…/` 는 `com/nettwork/policethief/` 의 줄임이다. 서버는 `server/src/main/kotlin/…/server/`, 앱 공통은 `composeApp/src/commonMain/kotlin/…/`.
 - 실행 방법은 [`RUN_GUIDE.md`](RUN_GUIDE.md), 게임 규칙은 [`GAME_LOGIC.md`](GAME_LOGIC.md), 설정값은 [`GAME_CONFIG.md`](GAME_CONFIG.md), API 는 [`API.md`](../api/API.md), DB 는 [`DATABASE.md`](../architecture/DATABASE.md).
-- **검증 범위**: 아래 테스트 명령은 서버·공유·앱 공통 로직의 자동 테스트다(전체 137개 통과 기록). 실기기, iOS 빌드, Cloudflare Tunnel, GitHub Actions 는 검증하지 않았다. 아래 "버그 후보"는 **문서화하면서 코드를 읽고 의심한 것**이지 확정된 버그가 아니다. 직접 재현해 보고 판단한다.
+- **검증 범위**: 아래 명령은 자동 테스트를 재현하는 용도다. 이전 실행과 팀 `main` CI의 범위는 [테스트 기록](../testing/TEST_REPORT.md)에 있으며 iOS 실기기는 미검증이다. 아래 "버그 후보"는 **문서화하면서 코드를 읽고 의심한 것**이지 확정된 버그가 아니다. 직접 재현해 보고 판단한다.
 - 연습 문제는 **개인 브랜치**에서 하고 끝나면 되돌린다(`CONTRIBUTING.md` 규칙). 앱 모듈은 동시에 수정 중일 수 있어 빌드가 깨질 수 있다.
 
 | 영역 | 주제 | 주로 읽는 곳 |
@@ -151,14 +151,14 @@ AI 가 만든 코드를 4명이 **서로 겹치지 않게** 나눠 읽고, 각�
 
 ### 핵심 알고리즘·개념
 - **역할별 화면**: 같은 `GameMapScreen` 이 역할(경찰/도둑)에 따라 마커·버튼을 다르게 보인다. 보이는 사람은 서버가 이미 걸러 준 위치만 받는다(화면에서 숨기지 않음).
-- **지도 대체**: `PlatformMapView` 오류 시 `SchematicMap`.
+- **지도**: Android는 네이버 지도 SDK를 쓰고 지도 초기화 실패 시 `SchematicMap`으로 대체한다. 연결 끊김 안내 중에도 지도 조작을 유지한다.
 - **개발자 모드**: `isMockGame()`(Koin) / `DevSettingsRepository`(구현 `DevSettingsStore`) / `DevAwareLocationProvider`(MOCK 좌표 전환) / 서버 개발 도구(봇, 시간 이동).
 - **권한**: 위치·카메라·알림은 `PermissionController`(상태) + `rememberPermissionRequester`(팝업).
 - **절전 모드**: `PowerSaveScreen` — 최소 정보 표시(배터리).
 
 ### 버그 후보·개선 아이디어
 - `platform/map/GameMap.kt` 가 `presentation.theme.AppColors` 를 참조(역방향).
-- iOS 지도는 도식 지도로 대체되어 있고 `PlatformBackHandler` 는 아무 동작도 하지 않는다. iOS QR 이미지(CIQRCodeGenerator)·카메라 스캔(AVFoundation)·백그라운드 위치 코드는 있으나 Kotlin 교차 컴파일만 확인했고 Mac 에서 빌드·실행한 적이 없다.
+- iOS 지도는 도식 지도로 대체되어 있고 `PlatformBackHandler` 는 아무 동작도 하지 않는다. iOS QR 이미지(CIQRCodeGenerator)·카메라 스캔(AVFoundation)·백그라운드 위치 코드는 있으나 팀 `main`에서는 Kotlin 교차 컴파일만 확인했으며 iOS 전체 앱 빌드·실기기 동작은 미검증이다.
 - 위치 권한 거부·GPS 꺼짐·카메라 거부 때 안내가 `LocationException` 종류별로 나오는지, 백그라운드 서비스가 OS 에 종료될 때 복구되는지는 **실기기에서 검증되지 않았다**.
 
 ### 직접 해 보기
