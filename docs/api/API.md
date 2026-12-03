@@ -1,7 +1,7 @@
 # API — REST / WebSocket 계약
 
 > 이 문서는 서버 구현(`server/src/main/kotlin/com/nettwork/policethief/server/`)과 공유 계약(`shared/src/commonMain/kotlin/com/nettwork/policethief/shared/`)을 읽고 정리한 것이다. **문서와 코드가 다르면 코드가 기준**이다.
-> 검증 범위: 서버 단위·통합 테스트(75개 통과 기준). 실제 휴대폰, iOS, Cloudflare Tunnel, GitHub Actions 에서 검증한 내용은 **없다(NOT VERIFIED)**.
+> 검증 범위: 자동 테스트와 실서버 시험 범위는 [테스트 기록](../testing/TEST_REPORT.md)를 따른다. iOS 실기기 통신은 미검증이다.
 > 게임 규칙의 "왜"는 [`docs/development/GAME_LOGIC.md`](../development/GAME_LOGIC.md), 설정값은 [`GAME_CONFIG.md`](../development/GAME_CONFIG.md), 테이블은 [`DATABASE.md`](../architecture/DATABASE.md) 를 본다.
 
 ## 0. 용어 (처음 보는 사람용)
@@ -143,7 +143,7 @@
 - `scannedAtEpochMillis`: 서버가 판정에 쓰지 않는다(서버 시계 기준).
 
 응답 200 `QrScanResultDto { accepted, targetUserId?, targetNickname?, targetStatus?, rejectReason?, gameStatus?, gameResult? }`
-- 게임 규칙상 불가(거절)는 **HTTP 200 + `accepted:false` + `rejectReason`** 이다. HTTP 오류는 인증(401)·경기 없음(404)·비참가자(403)·형식 오류(422)일 때만.
+- 게임 규칙상 불가(거절)는 **HTTP 200 + `accepted:false` + `rejectReason`** 이다. 요청 JSON의 형식이 잘못됐거나 필수 필드가 누락되면 400, `requestId`처럼 필드값 검증에 실패하면 422다. 인증 실패는 401, 비참가자는 403, 경기 없음은 404다.
 - 거절 사유(`ScanRejectReason`)와 검사 순서는 GAME_LOGIC.md 의 표를 본다: `GAME_NOT_PLAYING`, `NOT_ALLOWED`, `RESCUER_NOT_ACTIVE`, `INVALID_TOKEN`, `OTHER_GAME`, `SELF_SCAN`, `ALREADY_CAPTURED`, `ESCORT_LIMIT`, `TARGET_ESCORTED`, `TARGET_NOT_JAILED`.
 - 마지막 도둑을 체포하면 응답에 `gameStatus:"FINISHED"`, `gameResult:"POLICE_WIN"` 이 들어간다.
 - 제한 시간(`endsAt`)과 **정확히 같은 시각**에 도착한 체포는 거절된다(`GAME_NOT_PLAYING`, 도둑 승리가 먼저 확정) — GAME_LOGIC.md "경계 시각 정책".
@@ -161,7 +161,7 @@
 - Ktor 설정(`configureWebSockets`): 서버가 15초마다 ping, 30초 응답이 없으면 종료, 프레임 최대 64KB.
 - **단일 활성 세션**: 같은 사용자가 새로 접속하면 이전 연결에 `session_replaced` 를 보내고 닫는다. 앱은 자동 재연결을 멈추고 사용자에게 알려야 한다.
 - **재접속 유예 3분**: 연결이 끊기면(새 연결로 대체된 경우 제외) 경기 중인 사용자는 `RECONNECTING` 이 되고 `PLAYER_DISCONNECTED` 이벤트가 전체에 간다. 3분 안에 다시 `/ws` 에 연결하면 `PLAYER_RECONNECTED`, 못 하면 경기 무효 → GAME_LOGIC.md.
-- 연결이 성립하면 서버는 `presence.onUserConnected` 로 재접속 처리를 한 뒤 `welcome` 을 보낸다.
+- 인증된 연결에는 `welcome`을 첫 메시지로 보낸다. 그 뒤 연결을 등록하고 `presence.onUserConnected`로 재접속을 처리한다.
 
 ### 서버 → 클라이언트 (`ServerMessage`, JSON 의 `type`)
 
@@ -319,5 +319,5 @@ MOCK 좌표는 개발 서버(`PNT_ALLOW_MOCK_LOCATIONS=true`)에서 **과속 판
 
 ## 8. 문서화하며 확인한 한계
 
-- 앱이 프로세스 종료·정지 상태일 때 서버가 깨우는 푸시 알림(FCM/APNs)은 **없다**(`notification/NotificationService.kt`). 연결이 살아 있는 동안만 WebSocket 으로 알리고, 재접속하면 `events?after=` 로 따라잡는다.
+- 앱이 프로세스 종료·정지 상태일 때 서버가 깨우는 푸시 알림(FCM/APNs)은 **없다**(`notification/NotificationService.kt`). 연결이 살아 있는 동안만 WebSocket 으로 알리고, 앱은 재접속 후 `welcome`을 받으면 경기 상태(`GET /api/games/{gameId}/state`)를 다시 조회한다. `events?after=N`은 별도의 증분 이벤트 조회 API다.
 - `heartbeatIntervalMillis` 는 `GameRules.LOCATION_UPDATE_INTERVAL_MILLIS`(15초) 값을 그대로 보낸다. 이름은 하트비트지만 사실상 "위치 전송 목표 주기"와 같은 숫자다.

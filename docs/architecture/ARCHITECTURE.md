@@ -3,7 +3,7 @@
 이 문서는 **현재 코드가 실제로 어떻게 나뉘어 있고 서로 어떻게 의존하는지**를 설명한다. 코드를 읽기 전에 지도처럼 보는 용도다.
 세부 파일·함수는 [`CODE_GUIDE.md`](../development/CODE_GUIDE.md), 영역별 분담은 [`TEAM_ANALYSIS_GUIDE.md`](../development/TEAM_ANALYSIS_GUIDE.md), 게임 규칙은 [`GAME_LOGIC.md`](../development/GAME_LOGIC.md), DB는 [`DATABASE.md`](DATABASE.md), 통신 계약은 [`API.md`](../api/API.md) 를 본다.
 
-> **검증 범위**: 서버·공유 규칙·앱 공통 로직은 자동 테스트(총 137개 통과: shared 17, server 75, composeApp 42, androidApp 3)와 실제 Ktor 프로세스 + PostgreSQL 16.4 로 4인 시나리오 40항목(서버 재시작 복구 포함)을 확인했다. **실기기, iOS 빌드, Cloudflare Tunnel, GitHub Actions 는 검증하지 않았다.**
+> **검증 범위**: 팀 `main`의 CI와 초기 프로토타입 4인 시나리오의 검증 범위는 [테스트 기록](../testing/TEST_REPORT.md)에 기록한다. iOS 앱의 실기기 동작은 미검증이다.
 
 ## 1. 모듈 구성
 
@@ -13,7 +13,7 @@
 | `server/` | Ktor 서버 + PostgreSQL(Exposed, Flyway). 모든 게임 판정의 주체 | JVM |
 | `composeApp/` | 앱의 **공통 코드**(Compose Multiplatform UI, ViewModel, 통신, 상태 동기화) + 플랫폼별 코드(`androidMain`, `iosMain`) | KMP 라이브러리 |
 | `androidApp/` | Android 실행 앱: `MainActivity`, `PoliceThiefApplication`(Koin 시작), Manifest, BuildConfig | composeApp 을 가져다 실행 |
-| `iosApp/` | Xcode 프로젝트(SwiftUI → `MainViewController` 호출) | **빌드 미검증**(macOS 필요) |
+| `iosApp/` | Xcode 프로젝트(SwiftUI → `MainViewController` 호출) | 팀 `main` iOS 앱 전체 빌드·실기기 **미검증**(macOS 필요) |
 
 ```mermaid
 flowchart LR
@@ -103,7 +103,7 @@ flowchart TB
 | 테스트 좌표 | `MockLocationProvider`, `DevAwareLocationProvider`(`platform/location/LocationProviders.kt`, 공통) | 공통 코드 | 공통 코드 |
 | 권한 확인 | `PermissionController` | `AndroidPermissionController` (`AndroidPlatform.kt`) | `IosPermissionController` |
 | 권한 요청 팝업 | `expect fun rememberPermissionRequester` | `PlatformComposables.android.kt` | `PlatformComposables.ios.kt` |
-| 지도 | `expect fun PlatformMapView` (`platform/map/GameMap.kt`) | MapLibre (`map/PlatformMapView.android.kt`) | `PlatformMapView.ios.kt`(도식 지도 대체) |
+| 지도 | `expect fun PlatformMapView` (`platform/map/GameMap.kt`) | 네이버 지도 Android SDK (`map/PlatformMapView.android.kt`) | `PlatformMapView.ios.kt`(도식 지도 대체) |
 | QR 스캔(카메라) | `expect fun QrScannerView` | `QrScanner.android.kt` | `PlatformComposables.ios.kt` |
 | QR 이미지 생성 | `expect fun QrCodeImage` | `PlatformComposables.android.kt` | `PlatformComposables.ios.kt` |
 | 뒤로가기 | `expect fun PlatformBackHandler` | `BackHandler` | 아무 동작 안 함 |
@@ -201,13 +201,15 @@ sequenceDiagram
 | **gameVersion 순서** | 스냅샷의 `game.version` 이 현재보다 **작으면** 무시(늦게 온 옛 응답 방어) | `applySnapshot()` |
 | **eventId 0 (일시 이벤트)** | DB 에 저장되지 않는 이벤트(예: 폰 울리기)는 중복 제거 없이 알림만 | `handle()` |
 | **위치 순서** | 같은 사람의 더 오래된 `timestampEpochMillis` 위치는 무시 | `mergeLocation()` |
-| **재연결** | `WebSocketRealtimeRepository` 가 끊기면 지수 백오프(1,2,4,8,16,30초…, 최대 8회)로 재연결. 재연결 후 `welcome` 이 오면 `refresh()` | `runConnectionLoop()`, `backoffMillis()` |
+| **재연결** | `WebSocketRealtimeRepository`는 1·2·4·8·16초, 이후 최대 30초 간격으로 재시도한다. 경기 밖에서는 최대 8회, 경기 중에는 횟수 제한이 없다. 재연결 후 `welcome`을 받으면 `refresh()`로 상태를 조회한다. | `runConnectionLoop()`, `backoffMillis()` |
 | **다른 기기 접속** | `session_replaced` 를 받으면 재연결을 멈춤(서로 밀어내는 무한 반복 방지) | `handleServerText()` |
 | **ServerClock** | 서버 응답의 `serverTimeEpochMillis` 와 단말 시각 차이를 기억해 남은 시간·카운트다운을 서버 기준으로 표시. 단말 시계를 바꿔도 판정에는 영향 없음 | `core/EpochClock.kt`, `RepositoryImpls.kt` 에서 `update` 호출 |
 | **위치 전송** | 경기 중 약 15초마다 전송. 백그라운드 서비스가 켜져 있으면 서비스가 보내므로 중복 전송 안 함. 경기 종료 시 중단 | `locationLoop()` |
 | **알림** | 이벤트 → `GameNotices.from` → `notices` 흐름 → 화면 배너(`NoticeHost`) + 진동/시스템 알림(`GameAlertDispatcher`) | `GameSessionRepositoryImpl.kt` |
 
 서버 쪽 대응: `welcome` 은 **항상 WebSocket 의 첫 메시지**다(`event/RealtimeRoutes.kt`). 재접속 때 `PLAYER_RECONNECTED` 가 `welcome` 보다 먼저 가던 버그를 고쳐 등록·재접속 처리 전에 `welcome` 을 보낸다. 그 사이 놓친 이벤트는 앱이 `welcome` 뒤 REST 로 다시 맞춘다.
+
+연결 또는 상태 조회가 실패하면 앱은 마지막 경기 데이터를 유지한다. 참가자 위치에는 마지막 측정 시각을 표시하고, 연결 경고가 떠도 지도 이동과 확대·축소는 가능하다.
 
 ## 6. 이 문서와 코드가 다른 점(문서화하면서 확인한 것)
 

@@ -2,7 +2,9 @@
 
 판정 기준: **PASS** 실제 실행해 통과 / **FAIL** 실행했으나 실패 / **BLOCKED** 환경 문제로 실행 불가 / **NOT RUN** 아직 실행 안 함.
 **코드만 작성하고 실행하지 않은 항목은 PASS 로 적지 않는다.**
-최종 실행: 2026-11-14 (KST), `--rerun-tasks`(캐시 없이 전체 재실행) + 실서버 4인 시나리오.
+아래 1~8장은 당시 환경에서 실행한 이력이다. 팀 `main` `f6da1fd`에서는 [GitHub Actions CI](https://github.com/wjsekdus/Team_Network/actions/runs/46537058586)가 통과했다(서버·공용·Android 테스트, Android 디버그 빌드·lint, iOS Kotlin 교차 컴파일). 교차 컴파일 통과로 전체 iOS 앱 빌드나 실기기 동작을 확인한 것은 아니다.
+
+당시 실행: 2026-11-14 (KST), `--rerun-tasks`(캐시 없이 전체 재실행) + 실서버 4인 시나리오.
 
 ## 1. 테스트 환경
 
@@ -117,7 +119,7 @@ A 단계 기준선(72 테스트)에서 B 단계 구현 후 137 테스트로 늘�
 | 서버 실행(`installDist` → `server.bat`) + PostgreSQL | **PASS** | 실제 PostgreSQL 16.4(임베디드 실행기). 설치형 PostgreSQL·Docker 는 없음 |
 | iOS Kotlin 교차 컴파일 (`compileKotlinIosArm64`, `compileKotlinIosSimulatorArm64`) | **PASS** | B 단계에서 추가한 `iosMain`(AVFoundation QR 스캐너, CIQRCodeGenerator, 알림·진동, 백그라운드 위치) 포함 |
 | iOS 프레임워크 링크 / Xcode 빌드 / 실기기 | **BLOCKED** | Mac·Xcode 없음. **Android 빌드 성공을 iOS 성공으로 보지 않는다** |
-| GitHub Actions `ci.yml` 실제 실행 | **NOT RUN** | 원격 실행 안 함. 같은 명령을 로컬에서 실행해 PASS |
+| GitHub Actions `ci.yml` 실제 실행 | **NOT RUN** (당시) | 이후 팀 `main` CI 결과는 문서 상단 참고. 당시 원격 실행 안 함. 같은 명령을 로컬에서 실행해 PASS |
 
 ## 5. 미검증 항목 (실기기·외부 환경 필요)
 
@@ -126,7 +128,7 @@ A 단계 기준선(72 테스트)에서 B 단계 구현 후 137 테스트로 늘�
 | 실제 GPS 위치 수집(Fused Location / Core Location) | BLOCKED |
 | 위치·카메라·알림 권한 팝업 | BLOCKED |
 | CameraX + ZXing 카메라 QR 인식, iOS AVFoundation 인식 | BLOCKED — 컴파일만 |
-| MapLibre 실제 지도 렌더링(구역·감옥·미션·마커) | BLOCKED |
+| 당시 지도 렌더링(구역·감옥·미션·마커) | BLOCKED. 현재 Android 지도는 네이버 지도 SDK 사용 |
 | Foreground Service 백그라운드 위치(화면 꺼짐, Doze), iOS 백그라운드 위치 | BLOCKED |
 | 백그라운드 알림·진동 | BLOCKED |
 | Android Keystore 토큰 저장(실기기) | BLOCKED |

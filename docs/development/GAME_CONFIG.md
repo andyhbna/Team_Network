@@ -1,5 +1,7 @@
 # GAME_CONFIG — 게임 규칙 상수와 설정값
 
+기본값은 `shared/.../rules/GameRules.kt`와 `server/.../game/GameSettings.kt`의 팀 `main` 기준이다.
+
 게임에 쓰이는 숫자는 두 종류다. 헷갈리지 않도록 이 문서에서 **확정(CONFIRMED)** 과 **임시(PROVISIONAL)** 를 분리해 적는다.
 
 | 구분 | 의미 | 어디에 있나 | 바꾸는 방법 |
