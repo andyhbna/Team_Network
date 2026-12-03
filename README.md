@@ -43,11 +43,11 @@
 
 | 구분 | 핵심 기술 |
 |---|---|
-| 앱 | Kotlin Multiplatform, Compose Multiplatform |
-| 서버·통신 | Kotlin, Ktor, REST API, WebSocket |
-| 데이터베이스 | PostgreSQL |
-| 지도·위치 | 네이버 지도 Android SDK, Fused Location |
-| QR | CameraX, ZXing |
+| 앱 | ![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin%20Multiplatform-7F52FF?style=flat-square&logo=kotlin&logoColor=white) · Compose Multiplatform |
+| 서버·통신 | Kotlin · ![Ktor](https://img.shields.io/badge/Ktor-171717?style=flat-square&logo=ktor&logoColor=white) · REST API · WebSocket |
+| 데이터베이스 | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) |
+| 지도·위치 | ![네이버 지도 Android SDK](https://img.shields.io/badge/NAVER%20Maps%20SDK-03C75A?style=flat-square&logo=naver&logoColor=white) · Fused Location |
+| QR | CameraX · ZXing |
 
 **보조 기술**
 
