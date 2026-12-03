@@ -91,6 +91,7 @@ PoliceAndThief/
 ├── .github/workflows/  CI
 ├── docker-compose.yml  (선택) PostgreSQL
 └── gradle/libs.versions.toml  버전 카탈로그
+```
 
 ## 빠른 실행 (Windows)
 
