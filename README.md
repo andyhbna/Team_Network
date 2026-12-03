@@ -43,11 +43,11 @@
 
 | 구분 | 핵심 기술 |
 |---|---|
-| 앱 | ![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin%20Multiplatform-7F52FF?style=flat-square&logo=kotlin&logoColor=white) · Compose Multiplatform |
-| 서버·통신 | Kotlin · ![Ktor](https://img.shields.io/badge/Ktor-171717?style=flat-square&logo=ktor&logoColor=white) · REST API · WebSocket |
-| 데이터베이스 | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) |
-| 지도·위치 | ![네이버 지도 Android SDK](https://img.shields.io/badge/NAVER%20Maps%20SDK-03C75A?style=flat-square&logo=naver&logoColor=white) · Fused Location |
-| QR | CameraX · ZXing |
+| 앱 | ![Kotlin Multiplatform](https://img.shields.io/badge/-Kotlin%20Multiplatform-7F52FF?style=flat&logo=kotlin&logoColor=white) ![Compose Multiplatform](https://img.shields.io/badge/-Compose%20Multiplatform-4263AE?style=flat&logo=jetbrains&logoColor=white) |
+| 서버·통신 | ![Kotlin](https://img.shields.io/badge/-Kotlin-7F52FF?style=flat&logo=kotlin&logoColor=white) ![Ktor](https://img.shields.io/badge/-Ktor-171717?style=flat&logo=ktor&logoColor=white) ![REST API](https://img.shields.io/badge/-REST%20API-475569?style=flat) ![WebSocket](https://img.shields.io/badge/-WebSocket-5D3C88?style=flat) |
+| 데이터베이스 | ![PostgreSQL](https://img.shields.io/badge/-PostgreSQL-4169E1?style=flat&logo=postgresql&logoColor=white) |
+| 지도·위치 | ![네이버 지도 Android SDK](https://img.shields.io/badge/-NAVER%20Maps%20SDK-03C75A?style=flat&logo=naver&logoColor=white) ![Fused Location](https://img.shields.io/badge/-Fused%20Location-1B6E4A?style=flat&logo=android&logoColor=white) |
+| QR | ![CameraX](https://img.shields.io/badge/-CameraX-176344?style=flat&logo=android&logoColor=white) ![ZXing](https://img.shields.io/badge/-ZXing-475569?style=flat) |
 
 **보조 기술**
 
