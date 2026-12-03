@@ -112,7 +112,7 @@ AI 가 만든 코드를 4명이 **서로 겹치지 않게** 나눠 읽고, 각�
 
 ### 핵심 알고리즘
 - **동기화 모델**: REST 스냅샷이 진실, 이벤트는 신호. `eventId` 중복 제거(최대 500개 기억), `game.version` 이 낮은 스냅샷 무시, 위치는 측정 시각 비교.
-- **재연결**: 1,2,4,8,16,30초 백오프, 최대 8회, 401 이면 중단, `session_replaced` 면 중단.
+- **재연결**: 1·2·4·8·16초, 이후 최대 30초 간격으로 재시도한다. 경기 밖에서는 최대 8회, 경기 중에는 횟수 제한이 없다. 401 응답을 받거나 `session_replaced`로 연결이 대체되면 중단한다.
 - **재접속 유예**: 끊기면 3분 유예(`PLAYER_DISCONNECTED`), 돌아오면 `PLAYER_RECONNECTED`. 서버 재시작 직후에는 `recoverAfterRestart` 가 모두를 "끊김"으로 보고 유예를 새로 시작.
 - **서버 시계**: 응답의 `serverTimeEpochMillis` 로 offset 계산.
 - **`welcome` 순서**: 최근 수정 — 재접속 처리보다 먼저 `welcome` 을 보낸다(`RealtimeRoutes.kt` 주석).

@@ -2,7 +2,7 @@
 
 ## 팀 소개
 
-고급모바일프로그래밍 7분반  
+고급모바일프로그래밍 7분반<br>
 팀명 : 넷트워크
 
 - 2471407 [전다연](https://github.com/wjsekdus)
@@ -64,7 +64,7 @@
 - **데이터·저장:** kotlinx.serialization, Multiplatform Settings, Android Keystore, Exposed, Flyway, HikariCP
 - **빌드·테스트:** Gradle, GitHub Actions, JUnit 4·5, Kotlin Test, Ktor Test, Robolectric
 
-*iOS Keychain은 구현 코드가 있으나 실기기 미검증입니다.*  
+*iOS Keychain은 구현 코드가 있으나 실기기 미검증입니다.*<br>
 라이브러리 버전은 [VERSIONS.md](docs/development/VERSIONS.md)를 참고하세요.
 
 ## 프로젝트 구조

@@ -50,5 +50,5 @@
 - Material3 alpha 사용: 안정판이 나오면 교체.
 - AGP 9.1.1 + compileSdk 37: 첫 빌드 때 SDK Platform 37 이 자동 설치된다(이 PC 에서 정상 동작 확인).
 - iOS: 팀 `main` iOS 전체 앱 빌드·실기기 미검증. [수동 빌드 설정](../../.github/workflows/ios-build.yml)과 [실행 가이드](RUN_GUIDE.md#ios-미검증)를 참고한다.
-- GitHub Actions 액션 버전(`checkout@v4`, `setup-java@v4`, `setup-gradle@v4`, `upload-artifact@v4`)은 템플릿·일반 사용 기준이며 실제 GitHub 실행은 아직 하지 않았다.
+- GitHub Actions의 [CI 설정](../../.github/workflows/ci.yml)에 있는 액션 조합은 팀 `main` `f6da1fd`의 [CI 실행](https://github.com/wjsekdus/Team_Network/actions/runs/46537058586)에서 통과했다.
 - Gradle 경고 "Using a Project object as a dependency notation has been deprecated"(Gradle 10 에서 오류 예정): 공식 템플릿과 같은 `projects.xxx` 표기에서 발생하는 것으로 보이며 현재 빌드에는 영향 없음. Gradle 10 이전에 재확인.

@@ -143,7 +143,7 @@
 - `scannedAtEpochMillis`: 서버가 판정에 쓰지 않는다(서버 시계 기준).
 
 응답 200 `QrScanResultDto { accepted, targetUserId?, targetNickname?, targetStatus?, rejectReason?, gameStatus?, gameResult? }`
-- 게임 규칙상 불가(거절)는 **HTTP 200 + `accepted:false` + `rejectReason`** 이다. HTTP 오류는 인증(401)·경기 없음(404)·비참가자(403)·형식 오류(422)일 때만.
+- 게임 규칙상 불가(거절)는 **HTTP 200 + `accepted:false` + `rejectReason`** 이다. 요청 JSON의 형식이 잘못됐거나 필수 필드가 누락되면 400, `requestId`처럼 필드값 검증에 실패하면 422다. 인증 실패는 401, 비참가자는 403, 경기 없음은 404다.
 - 거절 사유(`ScanRejectReason`)와 검사 순서는 GAME_LOGIC.md 의 표를 본다: `GAME_NOT_PLAYING`, `NOT_ALLOWED`, `RESCUER_NOT_ACTIVE`, `INVALID_TOKEN`, `OTHER_GAME`, `SELF_SCAN`, `ALREADY_CAPTURED`, `ESCORT_LIMIT`, `TARGET_ESCORTED`, `TARGET_NOT_JAILED`.
 - 마지막 도둑을 체포하면 응답에 `gameStatus:"FINISHED"`, `gameResult:"POLICE_WIN"` 이 들어간다.
 - 제한 시간(`endsAt`)과 **정확히 같은 시각**에 도착한 체포는 거절된다(`GAME_NOT_PLAYING`, 도둑 승리가 먼저 확정) — GAME_LOGIC.md "경계 시각 정책".

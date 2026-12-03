@@ -38,7 +38,7 @@ docker compose ps
 ## 3. 서버 환경 변수
 
 ```powershell
-copy server\.env.example server\.env
+if (-not (Test-Path server\.env)) { Copy-Item server\.env.example server\.env }
 notepad server\.env
 ```
 

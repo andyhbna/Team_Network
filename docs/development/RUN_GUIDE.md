@@ -55,7 +55,7 @@ DB 이름/사용자는 `police_thief`/`police_thief` 로 자동 생성된다. �
 ## 3. 서버 환경 변수 (`server/.env`)
 
 ```powershell
-copy server\.env.example server\.env
+if (-not (Test-Path server\.env)) { Copy-Item server\.env.example server\.env }
 notepad server\.env
 ```
 

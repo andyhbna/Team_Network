@@ -201,7 +201,7 @@ sequenceDiagram
 | **gameVersion 순서** | 스냅샷의 `game.version` 이 현재보다 **작으면** 무시(늦게 온 옛 응답 방어) | `applySnapshot()` |
 | **eventId 0 (일시 이벤트)** | DB 에 저장되지 않는 이벤트(예: 폰 울리기)는 중복 제거 없이 알림만 | `handle()` |
 | **위치 순서** | 같은 사람의 더 오래된 `timestampEpochMillis` 위치는 무시 | `mergeLocation()` |
-| **재연결** | `WebSocketRealtimeRepository` 가 끊기면 지수 백오프(1,2,4,8,16,30초…, 최대 8회)로 재연결. 재연결 후 `welcome` 이 오면 `refresh()` | `runConnectionLoop()`, `backoffMillis()` |
+| **재연결** | `WebSocketRealtimeRepository`는 1·2·4·8·16초, 이후 최대 30초 간격으로 재시도한다. 경기 밖에서는 최대 8회, 경기 중에는 횟수 제한이 없다. 재연결 후 `welcome`을 받으면 `refresh()`로 상태를 조회한다. | `runConnectionLoop()`, `backoffMillis()` |
 | **다른 기기 접속** | `session_replaced` 를 받으면 재연결을 멈춤(서로 밀어내는 무한 반복 방지) | `handleServerText()` |
 | **ServerClock** | 서버 응답의 `serverTimeEpochMillis` 와 단말 시각 차이를 기억해 남은 시간·카운트다운을 서버 기준으로 표시. 단말 시계를 바꿔도 판정에는 영향 없음 | `core/EpochClock.kt`, `RepositoryImpls.kt` 에서 `update` 호출 |
 | **위치 전송** | 경기 중 약 15초마다 전송. 백그라운드 서비스가 켜져 있으면 서비스가 보내므로 중복 전송 안 함. 경기 종료 시 중단 | `locationLoop()` |
